@@ -166,5 +166,10 @@
   "navirasozials.me.online": "Online",
   "navirasozials.me.offline": "Not connected",
   "navirasozials.settings.color": "Colour",
-  "navirasozials.settings.color.text": "Accent colour"
+  "navirasozials.settings.color.text": "Accent colour",
+  "navirasozials.settings.size": "Window size",
+  "navirasozials.settings.size.text": "How much of the screen the window takes",
+  "navirasozials.settings.size.small": "Small",
+  "navirasozials.settings.size.medium": "Medium",
+  "navirasozials.settings.size.large": "Large"
 }

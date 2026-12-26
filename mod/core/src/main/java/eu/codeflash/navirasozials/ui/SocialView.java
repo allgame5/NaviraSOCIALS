@@ -193,9 +193,35 @@ public final class SocialView {
 
 	// ================================================================ Zeichnen
 
+	private double zoom = 1;
+
+	/** Das Fenster füllt nur einen Teil des Bildschirms, egal welche GUI-Skalierung eingestellt ist. */
+	static double zoom(String size, int guiWidth, int guiHeight, double guiScale) {
+		double share = switch (size) {
+			case "small" -> 0.55;
+			case "medium" -> 0.68;
+			case "large" -> 0.85;
+			default -> 0;
+		};
+		if (share == 0) return 1;
+		double scale = Math.min(guiWidth / 560.0, guiHeight / 330.0) * guiScale * share;
+		// Nie größer als Minecraft selbst und nie so klein, dass die Schrift unlesbar wird.
+		scale = Math.max(Math.min(2, guiScale), Math.min(guiScale, scale));
+		return scale / guiScale;
+	}
+
+	public double zoom() {
+		return zoom;
+	}
+
 	/** Das aktuelle Bild des Fensters. Neu gezeichnet wird nur, wenn sich etwas geändert hat. */
 	public Surface frame(int guiWidth, int guiHeight, double guiScale, int mx, int my) {
-		layout(guiWidth, guiHeight);
+		zoom = zoom(mod.config.windowSize, guiWidth, guiHeight, guiScale);
+		layout((int) Math.round(guiWidth / zoom), (int) Math.round(guiHeight / zoom));
+		guiScale *= zoom;
+		mx = (int) Math.floor(mx / zoom);
+		my = (int) Math.floor(my / zoom);
+		surface.zoom = (float) zoom;
 		long now = System.currentTimeMillis();
 		if (page == Page.SETTINGS && settingsPage.drag(mx)) dirty = true;
 		int hover = hits.at(mx, my);
@@ -904,6 +930,8 @@ public final class SocialView {
 
 	/** Klick mit der linken Maustaste. */
 	public void click(double mx, double my) {
+		mx /= zoom;
+		my /= zoom;
 		dirty = true;
 		if (capturing() != null) {
 			captured(); // irgendwohin geklickt: abbrechen
@@ -919,6 +947,8 @@ public final class SocialView {
 	}
 
 	public void scroll(double mx, double my, double dy) {
+		mx /= zoom;
+		my /= zoom;
 		int step = -(int) Math.round(dy * 24);
 		dirty = true;
 		if (page == Page.SETTINGS) settingsPage.scroll(step);

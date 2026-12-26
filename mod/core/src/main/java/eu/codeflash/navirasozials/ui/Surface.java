@@ -16,6 +16,8 @@ public final class Surface {
 	/** ARGB, zeilenweise */
 	public int[] pixels = new int[0];
 	public long version;
+	/** Um so viel wird das Bild gegenüber den GUI-Einheiten vergrößert oder verkleinert gezeigt. */
+	public float zoom = 1;
 
 	private BufferedImage image;
 	private double scale;

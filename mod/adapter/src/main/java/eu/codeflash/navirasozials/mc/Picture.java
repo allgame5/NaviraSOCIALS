@@ -58,6 +58,14 @@ final class Picture {
 		}
 		int w = s.width;
 		int h = s.height;
+		//#if MC >= 12106
+		g.pose().pushMatrix();
+		g.pose().scale(s.zoom, s.zoom);
+		//#endif
+		//#if MC >= 12102 && MC < 12106
+		g.pose().pushPose();
+		g.pose().scale(s.zoom, s.zoom, 1f);
+		//#endif
 		//#if MC >= 260400
 		g.blit(GuiPipeline.TEXTURED, texture, s.x, s.y, 0f, 0f, w, h, w, h);
 		//#elif MC >= 12106
@@ -67,10 +75,17 @@ final class Picture {
 		//#else
 		g.pose().pushPose();
 		g.pose().translate(0f, 0f, 500f); // über Gegenstände in Inventaren
+		g.pose().scale(s.zoom, s.zoom, 1f);
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		g.blit(texture, s.x, s.y, 0f, 0f, w, h, w, h);
 		RenderSystem.disableBlend();
+		g.pose().popPose();
+		//#endif
+		//#if MC >= 12106
+		g.pose().popMatrix();
+		//#endif
+		//#if MC >= 12102 && MC < 12106
 		g.pose().popPose();
 		//#endif
 	}

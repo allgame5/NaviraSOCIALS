@@ -139,7 +139,27 @@ final class SettingsPage {
 		y = toggle(g, "notify", config.notifications, x, y, w, () -> config.notifications ^= true);
 		y = toggle(g, "sounds", config.sounds, x, y, w, () -> config.sounds ^= true);
 		y = toggle(g, "share", config.shareServer, x, y, w, () -> config.shareServer ^= true);
-		return colors(g, x, y, w);
+		y = colors(g, x, y, w);
+		return sizes(g, x, y, w);
+	}
+
+	private int sizes(Canvas g, int x, int y, int w) {
+		int h = row(g, "size", x, y, w, 0, 26);
+		int bw = (w - 16) / 3;
+		int by = y + h - 25;
+		Ui.round(g, x + 8, by, bw * 3, 19, 10, Ui.FIELD);
+		int i = 0;
+		for (String size : new String[] {"small", "medium", "large"}) {
+			int bx = x + 8 + i++ * bw;
+			boolean active = size.equals(config.windowSize);
+			if (active) Ui.accent(g, bx + 2, by + 2, bw - 4, 15, 8);
+			Ui.centered(g, Ui.Type.SMALL_BOLD, v.tr("settings.size." + size), bx + bw / 2f, by + 9.5f, active ? Ui.ON_ACCENT : Ui.SOFT);
+			v.hits.add(bx, by, bw, 19, () -> {
+				config.windowSize = size;
+				config.save();
+			});
+		}
+		return y + h + 4;
 	}
 
 	/** Akzentfarbe als Reihe runder Farbfelder. */

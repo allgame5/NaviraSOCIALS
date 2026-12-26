@@ -21,6 +21,8 @@ public final class Config {
 	public boolean sounds = true;
 	/** Akzentfarbe: violet, blue, pink, coral, green. */
 	public String accent = "violet";
+	/** Größe des Fensters: small, medium, large. */
+	public String windowSize = "medium";
 	public boolean pushToTalk = false;
 	public String microphone = "";
 	public String speaker = "";

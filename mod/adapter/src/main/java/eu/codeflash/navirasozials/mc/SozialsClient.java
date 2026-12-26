@@ -214,11 +214,12 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 
 	/** Klick im Fenster, x von links oder von rechts gemessen. */
 	private void click(int x, int y, boolean fromRight) {
-		int w = mc.getWindow().getGuiScaledWidth();
-		int h = mc.getWindow().getGuiScaledHeight();
+		double zoom = sozials.view.zoom();
+		int w = (int) Math.round(mc.getWindow().getGuiScaledWidth() / zoom);
+		int h = (int) Math.round(mc.getWindow().getGuiScaledHeight() / zoom);
 		int left = (w - Math.min(560, w - 24)) / 2;
 		int top = (h - Math.min(330, h - 20)) / 2;
-		sozials.view.click(fromRight ? w - left - x : left + x, top + y);
+		sozials.view.click((fromRight ? w - left - x : left + x) * zoom, (top + y) * zoom);
 	}
 
 	/** Mit installiertem Mod Menu dessen echter Weg zu unseren Einstellungen. */
