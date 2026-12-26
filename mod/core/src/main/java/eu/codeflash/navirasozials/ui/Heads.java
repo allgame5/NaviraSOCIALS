@@ -3,6 +3,10 @@ package eu.codeflash.navirasozials.ui;
 import eu.codeflash.navirasozials.Sozials;
 import eu.codeflash.navirasozials.core.Mojang;
 
+import java.awt.AlphaComposite;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
@@ -31,6 +35,32 @@ final class Heads {
 		return b;
 	}
 
+	private static final Map<String, BufferedImage> ROUNDED = new HashMap<>();
+
+	/** Kantenglatt abgerundet und je Größe einmal vorbereitet. */
+	private static BufferedImage rounded(String id, BufferedImage head, int px) {
+		if (ROUNDED.size() > 400) ROUNDED.clear();
+		return ROUNDED.computeIfAbsent(id + "|" + px + "|" + System.identityHashCode(head), k -> {
+			BufferedImage out = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D g = out.createGraphics();
+			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g.fill(new RoundRectangle2D.Double(0, 0, px, px, px * 0.56, px * 0.56));
+			g.setComposite(AlphaComposite.SrcIn);
+			g.drawImage(head, 0, 0, px, px, null);
+			g.dispose();
+			return out;
+		});
+	}
+
+	/** Kopf mit grünem Punkt, wenn die Person online ist. behind ist die Farbe dahinter. */
+	static void withDot(Canvas g, Sozials mod, String id, int x, int y, int size, boolean online, int behind) {
+		draw(g, mod, id, x, y, size);
+		if (!online) return;
+		int d = Math.max(6, size / 3);
+		g.dot(x + size - d + 1, y + size - d + 1, d + 2, behind);
+		g.dot(x + size - d + 2, y + size - d + 2, d, Ui.ONLINE);
+	}
+
 	static void draw(Canvas g, Sozials mod, String id, int x, int y, int size) {
 		BufferedImage head = HEADS.get(id);
 		if (head == null) {
@@ -48,6 +78,7 @@ final class Heads {
 				if (mod.view != null) mod.view.invalidate();
 			}, mod.platform::execute);
 		}
-		g.image(head, x, y, size, size, false);
+		int px = g.pixels(size);
+		g.image(rounded(id, head, px), x, y, size, size, false);
 	}
 }

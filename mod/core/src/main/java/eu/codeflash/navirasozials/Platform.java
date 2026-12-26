@@ -37,6 +37,13 @@ public interface Platform {
 
 	void setClipboard(String text);
 
-	/** Anzeigename der Taste: open oder talk. */
+	/** Anzeigename der Taste. Tasten: open, mute, talk. */
 	String keyName(String key);
+
+	/** Name der anderen Funktion, die dieselbe Taste nutzt; sonst leer. */
+	String keyConflict(String key);
+
+	boolean keyIsDefault(String key);
+
+	void resetKey(String key);
 }

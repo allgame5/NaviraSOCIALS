@@ -6,7 +6,10 @@
   "description": "Verbindet NaviraSOZIALS mit dieser Minecraft-Version.",
   "license": "All Rights Reserved",
   "environment": "client",
-  "entrypoints": { "client": ["eu.codeflash.navirasozials.mc.SozialsClient"] },
+  "entrypoints": {
+    "client": ["eu.codeflash.navirasozials.mc.SozialsClient"],
+    "modmenu": ["eu.codeflash.navirasozials.mc.ModMenuIntegration"]
+  },
   "depends": {
     "minecraft": "${range}",
     "navirasozials": "*",

@@ -7,7 +7,6 @@ import eu.codeflash.navirasozials.core.Conversation;
 import eu.codeflash.navirasozials.core.Friend;
 import eu.codeflash.navirasozials.core.ImageTool;
 import eu.codeflash.navirasozials.core.SocialClient;
-import eu.codeflash.navirasozials.voice.VoiceEngine;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -18,42 +17,51 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
-/** Hauptfenster: links Freunde, rechts Chat oder Einstellungen. */
+/** Hauptfenster: Leiste mit Bereichen, Liste der Chats, daneben der Chat, die Freunde oder die Einstellungen. */
 public final class SocialView {
-	private static final int SIDE = 146;
-	private static final int HEAD = 36;
-	private static final int IMG_W = 150;
-	private static final int IMG_H = 96;
+	private enum Page { CHATS, FRIENDS, SETTINGS }
+
+	static final int RAIL = 40;
+	static final int COLUMN = 144;
+	private static final int SHADOW = 14;
+	private static final int HEAD = 38;
+	private static final int IMG_W = 160;
+	private static final int IMG_H = 100;
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+	private static final DateTimeFormatter SHORT_DAY = DateTimeFormatter.ofPattern("dd.MM.");
 
-	private final Sozials mod;
-	private final SocialClient net;
+	final Sozials mod;
+	final SocialClient net;
+	final Hits hits = new Hits();
 	private final ImageCache images = new ImageCache();
 	private final Surface surface = new Surface();
-	private final Hits hits = new Hits();
-	private final TextInput add;
+	private final FriendsPage friendsPage;
+	private final SettingsPage settingsPage;
+	final TextInput add;
+	private final TextInput search;
 	private final TextInput write;
-	private final TextInput address;
 	private final Map<Long, List<String>> wrapped = new HashMap<>();
+	private TextInput focused;
 
+	private Page page = Page.CHATS;
 	private String selected;
-	private boolean settings;
 	private boolean menu;
 	private boolean code;
 	private String confirm = "";
-	private int listScroll, listMax;
-	private int chatScroll, chatMax;
-	private int settingsScroll, settingsMax;
-	private int px, py, pw, ph;
+	private final Scroll list = new Scroll();
+	private final Scroll chat = new Scroll();
+	int px, py, pw, ph;
 
 	// Bild, das gerade ausgewählt, aber noch nicht gesendet ist
 	private byte[] pending;
@@ -61,24 +69,49 @@ public final class SocialView {
 	private boolean busy;
 	private ImageCache.Entry fullscreen;
 	private BufferedImage fullImage;
-	private int width, height;
+	int width, height;
 	private boolean dirty = true;
 	private long lastDraw;
 	private int lastHover;
 	private long lastRevision = -1;
-	private List<String> mics = List.of();
-	private List<String> speakers = List.of();
+	private long lastPreview;
+
+	/** Verschiebbarer Bereich. */
+	static final class Scroll {
+		int pos;
+		private int max;
+
+		void move(int by) {
+			pos = Math.max(0, Math.min(max, pos + by));
+		}
+
+		/** Nach dem Zeichnen: wie viel höher der Inhalt ist als sein Platz. */
+		void limit(int overflow) {
+			max = Math.max(0, overflow);
+			pos = Math.min(pos, max);
+		}
+
+		/** Schmaler Balken rechts, solange es etwas zu verschieben gibt. */
+		void bar(Canvas g, int right, int top, int h, boolean fromBottom) {
+			if (max <= 0) return;
+			int size = Math.max(16, h * h / (h + max));
+			int off = Math.round((h - size) * (pos / (float) max));
+			Ui.round(g, right - 3, fromBottom ? top + h - size - off : top + off, 2, size, 1, 0x38FFFFFF);
+		}
+	}
 
 	public SocialView(Sozials mod, String friendId) {
 		this.mod = mod;
 		this.net = mod.client;
-		address = new TextInput(mod.platform, () -> tr("settings.server.hint"), 200);
 		write = new TextInput(mod.platform, () -> tr("chat.hint"), 1000);
 		add = new TextInput(mod.platform, () -> tr("add.hint"), 16);
+		search = new TextInput(mod.platform, () -> tr("search.hint"), 16);
+		friendsPage = new FriendsPage(this);
+		settingsPage = new SettingsPage(this);
 		if (friendId != null) select(friendId);
 	}
 
-	private String tr(String key, Object... args) {
+	String tr(String key, Object... args) {
 		return mod.tr(key, args);
 	}
 
@@ -86,8 +119,8 @@ public final class SocialView {
 		if (w == width && h == height) return;
 		width = w;
 		height = h;
-		pw = Math.min(480, width - 20);
-		ph = Math.min(290, height - 20);
+		pw = Math.min(560, width - 24);
+		ph = Math.min(330, height - 20);
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 		wrapped.clear();
@@ -96,6 +129,7 @@ public final class SocialView {
 
 	public void dispose() {
 		dropPending();
+		settingsPage.close();
 	}
 
 	public void invalidate() {
@@ -104,48 +138,54 @@ public final class SocialView {
 
 	/** Ob gerade in ein Feld geschrieben wird. */
 	public boolean typing() {
-		return focusedInput() != null;
+		return focused != null;
+	}
+
+	/** Die Funktion, für die gerade eine neue Taste gesucht wird, sonst null. */
+	public String capturing() {
+		return page == Page.SETTINGS ? settingsPage.capturing : null;
+	}
+
+	/** Der Adapter hat eine Taste belegt oder die Eingabe wurde abgebrochen. */
+	public void captured() {
+		settingsPage.capturing = null;
+		dirty = true;
 	}
 
 	public boolean isShowing(String friendId) {
-		return !settings && friendId.equals(selected);
+		return page == Page.CHATS && friendId.equals(selected);
 	}
 
-	private void select(String id) {
+	void select(String id) {
 		if (!id.equals(selected)) {
 			dropPending();
 			write.set("");
 		}
 		selected = id;
-		settings = false;
-		menu = false;
-		code = false;
-		confirm = "";
-		chatScroll = 0;
+		show(Page.CHATS);
+		chat.pos = 0;
 		focus(write);
 	}
 
-	private void focus(TextInput t) {
-		add.focused = t == add;
-		write.focused = t == write;
-		address.focused = t == address;
+	private void show(Page p) {
+		if (page == Page.SETTINGS && p != page) settingsPage.close();
+		page = p;
+		menu = false;
+		code = false;
+		confirm = "";
+		focus(null);
+		if (p == Page.SETTINGS) settingsPage.open();
+		dirty = true;
 	}
 
-	private void openSettings() {
-		settings = true;
-		menu = false;
-		settingsScroll = 0;
-		address.set(mod.config.server);
-		focus(null);
-		// Geräte abfragen kann dauern, deshalb nicht im Bildaufbau.
-		CompletableFuture.runAsync(() -> {
-			List<String> m = VoiceEngine.microphones();
-			List<String> s = VoiceEngine.speakers();
-			mod.platform.execute(() -> {
-				mics = m;
-				speakers = s;
-			});
-		});
+	public void showSettings() {
+		show(Page.SETTINGS);
+	}
+
+	void focus(TextInput t) {
+		if (focused != null) focused.focused = false;
+		focused = t;
+		if (t != null) t.focused = true;
 	}
 
 	// ================================================================ Zeichnen
@@ -154,133 +194,205 @@ public final class SocialView {
 	public Surface frame(int guiWidth, int guiHeight, double guiScale, int mx, int my) {
 		layout(guiWidth, guiHeight);
 		long now = System.currentTimeMillis();
+		if (page == Page.SETTINGS && settingsPage.drag(mx)) dirty = true;
 		int hover = hits.at(mx, my);
 		if (!dirty && hover == lastHover && net.revision == lastRevision && now - lastDraw < 250) return surface;
 		dirty = false;
 		lastDraw = now;
 		lastRevision = net.revision;
 		boolean whole = code || fullscreen != null;
-		Canvas g = whole ? surface.begin(0, 0, width, height, guiScale) : surface.begin(px, py, pw, ph, guiScale);
+		int x = Math.max(0, px - SHADOW);
+		int y = Math.max(0, py - SHADOW);
+		boolean column = page != Page.FRIENDS;
+		String key = pw + " " + ph + " " + column;
+		Canvas g = whole ? surface.begin(0, 0, width, height, guiScale, key, c -> backdrop(c, column))
+			: surface.begin(x, y, Math.min(width, px + pw + SHADOW) - x, Math.min(height, py + ph + SHADOW) - y, guiScale, key, c -> backdrop(c, column));
 		draw(g, mx, my);
 		g.close();
 		lastHover = hits.at(mx, my);
 		return surface;
 	}
 
+	private void backdrop(Canvas g, boolean column) {
+		g.shadow(px, py, pw, ph, 14, SHADOW - 2, 12);
+		g.gradient(px, py, pw, ph, 14, Ui.BG_TOP, Ui.BG_BOTTOM, false);
+		g.clipRound(px, py, pw, ph, 14);
+		g.fill(px, py, px + RAIL, py + ph, Ui.RAIL);
+		if (column) g.fill(px + RAIL, py, px + RAIL + COLUMN, py + ph, Ui.COLUMN);
+		g.disableScissor();
+		g.border(px, py, pw, ph, 14, 0x24FFFFFF);
+	}
+
 	private void draw(Canvas g, int mx, int my) {
-		hits.clear();
 		if (selected != null && net.friend(selected) == null) {
 			selected = null;
+			menu = false;
+			code = false;
 			dropPending();
+			if (focused == write) focus(null);
 		}
-		Ui.round(g, px, py, pw, ph, 9, Ui.PANEL);
-		Ui.round(g, px, py, SIDE, ph, 9, Ui.SIDE);
-		g.fill(px + SIDE - 9, py, px + SIDE, py + ph, Ui.SIDE);
-		boolean top = menu || code || fullscreen != null;
-		int hx = top ? -1 : mx;
-		int hy = top ? -1 : my;
-		sidebar(g, hx, hy);
-		if (settings) settings(g, hx, hy);
-		else if (net.state != SocialClient.State.READY) connection(g, hx, hy);
-		else if (selected != null) chat(g, net.friend(selected), hx, hy);
-		else empty(g);
-		if (code && selected != null) code(g, net.friend(selected), mx, my);
-		if (menu && selected != null) menu(g, net.friend(selected), mx, my);
-		if (fullscreen != null) fullscreen(g, mx, my);
-		mod.overlay.inside(g, px + 5, py + ph - 5, SIDE - 10);
+		Friend f = selected == null ? null : net.friend(selected);
+		boolean modal = menu || code || fullscreen != null || page == Page.SETTINGS && settingsPage.popupOpen();
+		hits.begin(modal ? -1 : mx, modal ? -1 : my);
+
+		rail(g);
+		boolean ready = net.state == SocialClient.State.READY;
+		switch (page) {
+			case SETTINGS -> settingsPage.draw(g);
+			case FRIENDS -> {
+				if (ready) friendsPage.draw(g);
+				else connection(g, px + RAIL, pw - RAIL);
+			}
+			case CHATS -> {
+				chats(g);
+				if (!ready) connection(g, px + RAIL + COLUMN, pw - RAIL - COLUMN);
+				else if (f != null) chat(g, f);
+				else empty(g);
+			}
+		}
+		mod.overlay.inside(g, px + RAIL + 6, py + ph - 6, COLUMN - 12);
+		if (modal) hits.begin(mx, my);
+		if (page == Page.SETTINGS) settingsPage.popup(g);
+		if (code && f != null) code(g, f);
+		if (menu && f != null) menu(g, f);
+		if (fullscreen != null) fullscreen(g);
 	}
 
-	// ---------------------------------------------------------------- Seitenleiste
+	// ---------------------------------------------------------------- Leiste
 
-	private void sidebar(Canvas g, int mx, int my) {
-		int x = px + 9;
-		int w = SIDE - 18;
-		Ui.text(g, Ui.Type.TITLE, "Sozials", x, py + 18, Ui.TEXT);
-		hits.button(g, "settings", px + SIDE - 27, py + 9, 18, settings ? Ui.ACCENT : Ui.RAISED, settings ? Ui.ON_ACCENT : Ui.TEXT, mx, my, () -> {
-			if (settings) settings = false;
-			else openSettings();
-		});
-		add.render(g, x, py + HEAD, w - 23, 20);
-		hits.add(x, py + HEAD, w - 23, 20, () -> focus(add));
-		hits.button(g, "plus", x + w - 20, py + HEAD, 20, Ui.ACCENT, Ui.ON_ACCENT, mx, my, this::submitFriend);
+	private void rail(Canvas g) {
+		int x = px + 8;
+		Ui.accent(g, x + 1, py + 9, 22, 22, 8);
+		Ui.icon(g, "chat", x + 5, py + 13, 14, Ui.ON_ACCENT);
+		int y = py + 44;
+		railItem(g, "chat", tr("page.chats"), x, y, Page.CHATS, net.unreadTotal());
+		railItem(g, "users", tr("page.friends"), x, y + 30, Page.FRIENDS, net.incoming.size());
+		railItem(g, "settings", tr("page.settings"), x, y + 60, Page.SETTINGS, 0);
+		if (!net.myId.isEmpty()) {
+			Heads.withDot(g, mod, net.myId, x + 2, py + ph - 30, 20, net.state == SocialClient.State.READY, Ui.RAIL);
+			tooltip(g, net.myName, x, py + ph - 32, 24);
+		}
+	}
 
-		int top = py + HEAD + 26;
+	private void railItem(Canvas g, String icon, String label, int x, int y, Page p, int count) {
+		boolean active = page == p;
+		if (active) {
+			Ui.round(g, x, y, 24, 24, 9, Ui.CARD_HOVER);
+			Ui.accent(g, px, y + 5, 3, 14, 2);
+		}
+		hits.button(g, icon, x, y, 24, Ui.NONE, active ? Ui.TEXT : Ui.MUTED, () -> show(p));
+		if (count > 0) Ui.badge(g, count, x + 28, y + 3);
+		tooltip(g, label, x, y, 24);
+	}
+
+	/** Beschriftung rechts neben einem Knopf der Leiste. */
+	private void tooltip(Canvas g, String text, int x, int y, int size) {
+		if (hits.hover(x, y, size, size)) later = () -> label(g, text, x + size + 6, y + size / 2 - 8);
+	}
+
+	/** Wird am Ende der jeweiligen Seite gezeichnet, damit nichts darüber liegt. */
+	private Runnable later;
+
+	private void label(Canvas g, String text, int x, int y) {
+		int w = Ui.width(Ui.Type.SMALL, text) + 12;
+		x = Math.min(x, px + pw - w - 4);
+		g.shadow(x, y, w, 16, 6, 4, 30);
+		Ui.card(g, x, y, w, 16, Ui.CARD_HOVER);
+		Ui.text(g, Ui.Type.SMALL, text, x + 6, y + 8, Ui.TEXT);
+	}
+
+	void flushTooltip() {
+		if (later != null) later.run();
+		later = null;
+	}
+
+	// ---------------------------------------------------------------- Liste der Chats
+
+	private ChatMessage last(Friend f) {
+		Conversation c = net.conversation(f.id);
+		return c.messages.isEmpty() ? null : c.messages.get(c.messages.size() - 1);
+	}
+
+	private void chats(Canvas g) {
+		int x = px + RAIL + 10;
+		int w = COLUMN - 20;
+		Ui.text(g, Ui.Type.BIG, tr("page.chats"), x, py + 20, Ui.TEXT);
+		field(g, search, x, py + 36, w, 20);
+
+		int top = py + 62;
 		int bottom = py + ph - 6;
-		int y = top - listScroll;
-		boolean over = Hits.inside(mx, my, px, top, SIDE, bottom - top);
-		int lx = over ? mx : -1;
-		int ly = over ? my : -1;
-		g.enableScissor(px, top, px + SIDE, bottom);
-		if (!net.incoming.isEmpty()) {
-			y = section(g, tr("list.requests"), y);
-			for (Friend f : net.incoming) {
-				if (y > top - 26 && y < bottom) {
-					Heads.draw(g, mod, f.id, x + 3, y + 5, 14);
-					Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, f.name, w - 64), x + 22, y + 12, Ui.TEXT);
-					if (visible(top, bottom, y + 4, 16)) {
-						hits.button(g, "check", x + w - 36, y + 4, 16, Ui.ONLINE, Ui.ON_ACCENT, lx, ly, () -> net.accept(f.id));
-						hits.button(g, "close", x + w - 17, y + 4, 16, Ui.RAISED, Ui.TEXT, lx, ly, () -> net.remove(f.id));
-					}
-				}
-				y += 25;
-			}
+		String filter = search.value().toLowerCase(Locale.ROOT);
+		List<Friend> shown = new ArrayList<>(net.friends);
+		shown.removeIf(f -> !f.name.toLowerCase(Locale.ROOT).contains(filter));
+		// Zuletzt geschrieben zuerst; ohne Nachrichten bleibt die Reihenfolge online, dann Name.
+		shown.sort(Comparator.comparingLong(f -> last(f) == null ? 0 : -last(f).at()));
+		int y = top - list.pos;
+		g.enableScissor(px + RAIL, top, px + RAIL + COLUMN, bottom);
+		hits.clip(px + RAIL, top, px + RAIL + COLUMN, bottom);
+		for (Friend f : shown) {
+			if (y > top - 34 && y < bottom) chatRow(g, f, x - 4, y, w + 8);
+			y += 35;
 		}
-		if (!net.friends.isEmpty()) y = section(g, tr("list.friends", net.friends.size()), y);
-		for (Friend f : net.friends) {
-			if (y > top - 28 && y < bottom) friendRow(g, f, x - 3, y, w + 6, top, bottom, lx, ly);
-			y += 28;
-		}
-		if (!net.outgoing.isEmpty()) {
-			y = section(g, tr("list.sent"), y + 2);
-			for (Friend f : net.outgoing) {
-				if (y > top - 26 && y < bottom) {
-					Heads.draw(g, mod, f.id, x + 3, y + 5, 14);
-					Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, f.name, w - 44), x + 22, y + 12, Ui.MUTED);
-					if (visible(top, bottom, y + 4, 16)) {
-						hits.button(g, "close", x + w - 17, y + 4, 16, Ui.RAISED, Ui.TEXT, lx, ly, () -> net.remove(f.id));
-					}
-				}
-				y += 25;
-			}
-		}
+		hits.unclip();
 		g.disableScissor();
-		listMax = Math.max(0, y + listScroll - bottom);
-		listScroll = Math.min(listScroll, listMax);
+		list.limit(y + list.pos - bottom);
+		list.bar(g, px + RAIL + COLUMN - 1, top, bottom - top, false);
+		if (shown.isEmpty() && net.state == SocialClient.State.READY) {
+			Ui.centered(g, Ui.Type.SMALL, tr(net.friends.isEmpty() ? "empty.none" : "search.none"), x + w / 2f, top + 18, Ui.MUTED);
+		}
 	}
 
-	/** Knöpfe in Listen nur anbieten, wenn sie vollständig sichtbar sind – sonst wären sie außerhalb der Liste klickbar. */
-	private static boolean visible(int top, int bottom, int y, int h) {
-		return y >= top && y + h <= bottom;
-	}
-
-	private int section(Canvas g, String label, int y) {
-		Ui.text(g, Ui.Type.SMALL, label, px + 9, y + 6, Ui.MUTED);
-		return y + 14;
-	}
-
-	private void friendRow(Canvas g, Friend f, int x, int y, int w, int top, int bottom, int mx, int my) {
+	private void chatRow(Canvas g, Friend f, int x, int y, int w) {
 		boolean active = isShowing(f.id);
-		if (active || Hits.inside(mx, my, x, y, w, 26)) Ui.round(g, x, y, w, 26, 6, active ? Ui.HOVER : Ui.RAISED);
-		Heads.draw(g, mod, f.id, x + 6, y + 5, 16);
-		if (f.online) {
-			Ui.round(g, x + 17, y + 16, 8, 8, 4, active ? Ui.HOVER : Ui.SIDE);
-			Ui.round(g, x + 18, y + 17, 6, 6, 3, Ui.ONLINE);
-		}
-		int right = f.unread > 0 ? 22 : 6;
-		Ui.text(g, f.unread > 0 ? Ui.Type.BOLD : Ui.Type.REGULAR, Ui.fit(Ui.Type.BOLD, f.name, w - 28 - right), x + 28, y + 9, f.online ? Ui.TEXT : Ui.MUTED);
-		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, status(f), w - 28 - right), x + 28, y + 19, Ui.MUTED);
-		if (f.unread > 0) {
-			String n = f.unread > 99 ? "99+" : String.valueOf(f.unread);
-			int bw = Math.max(13, Ui.width(Ui.Type.SMALL, n) + 7);
-			Ui.round(g, x + w - bw - 5, y + 7, bw, 13, 6, Ui.ACCENT);
-			Ui.centered(g, Ui.Type.SMALL, n, x + w - 5 - bw / 2f, y + 13.5f, Ui.ON_ACCENT);
-		}
-		int from = Math.max(y, top);
-		int to = Math.min(y + 26, bottom);
-		if (to > from) hits.add(x, from, w, to - from, () -> select(f.id));
+		boolean hover = hits.hover(x, y, w, 33);
+		if (active) Ui.card(g, x, y, w, 33, Ui.CARD_HOVER);
+		else if (hover) Ui.round(g, x, y, w, 33, 9, Ui.CARD);
+		preview(f);
+		Heads.withDot(g, mod, f.id, x + 6, y + 6, 21, f.online, active ? Ui.CARD_HOVER : hover ? Ui.CARD : 0xFF1B1622);
+
+		ChatMessage m = last(f);
+		String time = m == null ? "" : shortTime(m);
+		int tw = Ui.width(Ui.Type.TINY, time);
+		int text = x + 34;
+		int room = w - 40;
+		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, f.name, room - tw - 5), text, y + 11, f.online || f.unread > 0 ? Ui.TEXT : Ui.SOFT);
+		Ui.text(g, Ui.Type.TINY, time, x + w - 7 - tw, y + 11, f.unread > 0 ? Ui.ACCENT : Ui.MUTED);
+
+		boolean live = net.call != null && net.call.peer.equals(f.id) || f.typingUntil > System.currentTimeMillis();
+		String line = live || m == null ? status(f) : m.locked() ? tr("message.locked")
+			: (m.from().equals(net.myId) ? tr("preview.me") + " " : "") + (m.text().isEmpty() ? tr("preview.image") : m.text().replace('\n', ' '));
+		int right = f.unread > 0 ? 18 : 0;
+		Ui.text(g, f.unread > 0 ? Ui.Type.SMALL_BOLD : Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL_BOLD, line, room - right), text, y + 22,
+			live ? Ui.ONLINE : f.unread > 0 ? Ui.TEXT : Ui.MUTED);
+		if (f.unread > 0) Ui.badge(g, f.unread, x + w - 6, y + 23);
+		hits.add(x, y, w, 33, () -> select(f.id));
 	}
 
-	private String status(Friend f) {
+	/** Lädt den Verlauf für die Vorschau, höchstens ein paar pro Sekunde. */
+	private void preview(Friend f) {
+		Conversation c = net.conversation(f.id);
+		long now = System.currentTimeMillis();
+		if (c.loaded || c.loading || now - lastPreview < 200) return;
+		lastPreview = now;
+		net.loadHistory(f.id);
+	}
+
+	private String shortTime(ChatMessage m) {
+		LocalDate d = day(m);
+		LocalDate today = LocalDate.now();
+		return d.equals(today) ? time(m) : d.equals(today.minusDays(1)) ? tr("day.yesterday") : d.format(SHORT_DAY);
+	}
+
+	private static String time(ChatMessage m) {
+		return Instant.ofEpochMilli(m.at()).atZone(ZoneId.systemDefault()).format(TIME);
+	}
+
+	void field(Canvas g, TextInput t, int x, int y, int w, int h) {
+		t.render(g, x, y, w, h, false);
+		hits.add(x, y, w, h, () -> focus(t));
+	}
+
+	String status(Friend f) {
 		Call c = net.call;
 		if (c != null && c.peer.equals(f.id)) return Overlay.status(mod, c);
 		if (f.typingUntil > System.currentTimeMillis()) return tr("status.typing");
@@ -293,23 +405,37 @@ public final class SocialView {
 		return tr("status.days", min / (60 * 24));
 	}
 
-	// ---------------------------------------------------------------- Rechte Seite ohne Chat
+	// ---------------------------------------------------------------- Seiten ohne Chat
 
-	private int cx() {
-		return px + SIDE + (pw - SIDE) / 2;
+	private void centeredPage(Canvas g, String icon, String title, String text, int x, int w, String button, Runnable action) {
+		List<String> lines = Ui.wrap(Ui.Type.REGULAR, text, Math.min(230, w - 40));
+		int h = 58 + 18 + lines.size() * 12 + (button == null ? 0 : 32);
+		int cx = x + w / 2;
+		int y = py + (ph - h) / 2;
+		Ui.round(g, cx - 25, y - 3, 50, 50, 18, 0x14FF9560);
+		Ui.accent(g, cx - 19, y + 3, 38, 38, 14);
+		Ui.icon(g, icon, cx - 10, y + 12, 20, Ui.ON_ACCENT);
+		y += 62;
+		Ui.centered(g, Ui.Type.TITLE, title, cx, y, Ui.TEXT);
+		y += 17;
+		for (String l : lines) {
+			Ui.centered(g, Ui.Type.REGULAR, l, cx, y, Ui.MUTED);
+			y += 12;
+		}
+		if (button != null) hits.textButton(g, button, cx - 60, y + 3, 120, 22, Ui.ACCENT, Ui.ON_ACCENT, action);
+		flushTooltip();
 	}
 
 	private void empty(Canvas g) {
 		boolean none = net.friends.isEmpty();
-		Ui.centered(g, Ui.Type.TITLE, tr(none ? "empty.none" : "empty.pick"), cx(), py + ph / 2f - 10, Ui.TEXT);
-		int y = py + ph / 2 + 8;
-		for (String l : Ui.wrap(Ui.Type.REGULAR, tr(none ? "empty.none.text" : "empty.pick.text"), pw - SIDE - 60)) {
-			Ui.centered(g, Ui.Type.REGULAR, l, cx(), y, Ui.MUTED);
-			y += 12;
-		}
+		centeredPage(g, none ? "users" : "chat", tr(none ? "empty.none" : "empty.pick"), tr(none ? "empty.none.text" : "empty.pick.text"),
+			px + RAIL + COLUMN, pw - RAIL - COLUMN, none ? tr("empty.add") : null, () -> {
+				show(Page.FRIENDS);
+				focus(add);
+			});
 	}
 
-	private void connection(Canvas g, int mx, int my) {
+	private void connection(Canvas g, int x, int w) {
 		String s = switch (net.state) {
 			case LOGIN_FAILED -> "login";
 			case REPLACED -> "replaced";
@@ -320,13 +446,9 @@ public final class SocialView {
 			case NO_KEY -> "no_key";
 			default -> "connecting";
 		};
-		Ui.centered(g, Ui.Type.TITLE, tr("connection." + s), cx(), py + ph / 2f - 28, Ui.TEXT);
-		int y = py + ph / 2 - 10;
-		for (String l : Ui.wrap(Ui.Type.REGULAR, tr("connection." + s + ".text", mod.config.address()), pw - SIDE - 50)) {
-			Ui.centered(g, Ui.Type.REGULAR, l, cx(), y, Ui.MUTED);
-			y += 12;
-		}
-		hits.textButton(g, tr("connection.retry"), cx() - 55, y + 4, 110, 20, Ui.ACCENT, Ui.ON_ACCENT, mx, my, () -> net.connect(mod.config.address()));
+		String address = mod.config.address().replaceFirst("#.*", "");
+		centeredPage(g, s.equals("connecting") ? "globe" : "lock", tr("connection." + s), tr("connection." + s + ".text", address), x, w,
+			tr("connection.retry"), () -> net.connect(mod.config.address()));
 	}
 
 	// ---------------------------------------------------------------- Chat
@@ -348,67 +470,67 @@ public final class SocialView {
 		});
 	}
 
-	private void chat(Canvas g, Friend f, int mx, int my) {
-		int x = px + SIDE;
-		int w = pw - SIDE;
+	private void chat(Canvas g, Friend f) {
+		int x = px + RAIL + COLUMN;
+		int w = pw - RAIL - COLUMN;
 		Conversation c = net.conversation(f.id);
 		if (!c.loaded) net.loadHistory(f.id);
 		net.markRead(f);
+		header(g, f, x, w);
 
-		// Kopfzeile
-		if (net.call != null && net.call.peer.equals(f.id) && mod.voice.peerTalking()) Ui.round(g, x + 9, py + 7, 22, 22, 4, Ui.ONLINE);
-		Heads.draw(g, mod, f.id, x + 11, py + 9, 18);
-		int bx = x + w - 29;
-		hits.button(g, "more", bx, py + 8, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> {
-			menu = true;
-			confirm = "";
-		});
-		bx -= 24;
-		Call call = net.call;
-		if (call != null && call.peer.equals(f.id)) {
-			Overlay.callButtons(mod, g, hits, call, bx, py + 8, mx, my);
-			bx -= call.state == Call.State.RINGING ? 24 : 47;
-		} else if (call == null && f.online) {
-			hits.button(g, "phone", bx, py + 8, 20, Ui.ACCENT, Ui.ON_ACCENT, mx, my, () -> net.startCall(f.id));
-			bx -= 24;
-		}
-		if (f.online && !f.server.isEmpty()) {
-			hits.button(g, "join", bx, py + 8, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> mod.platform.join(f.server));
-			bx -= 24;
-		}
-		int room = bx + 18 - (x + 37);
-		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, f.name, room), x + 37, py + 13, Ui.TEXT);
-		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, status(f), room), x + 37, py + 24, f.online ? Ui.ONLINE : Ui.MUTED);
-		g.fill(x, py + HEAD, x + w, py + HEAD + 1, Ui.LINE);
-
-		// Eingabe
-		int bottom = py + ph - 30;
+		// Eingabeleiste
+		int iy = py + ph - 34;
+		int bottom = iy - 5;
 		if (pending != null || busy) {
 			bottom -= 58;
-			pendingBar(g, f, x + 9, bottom + 3, w - 18, mx, my);
+			pendingBar(g, f, x + 10, bottom + 3, w - 20);
 		}
 		if (net.keyChanged(f)) {
 			bottom -= 46;
-			keyWarning(g, f, x + 9, bottom + 3, w - 18, mx, my);
+			keyWarning(g, f, x + 10, bottom + 3, w - 20);
 		}
-		int iy = py + ph - 26;
-		hits.button(g, "image", x + 9, iy, 20, Ui.RAISED, Ui.TEXT, mx, my, this::pickImage);
-		hits.button(g, "camera", x + 32, iy, 20, Ui.RAISED, Ui.TEXT, mx, my, this::latestScreenshot);
-		write.render(g, x + 56, iy, w - 56 - 33, 20);
-		hits.add(x + 56, iy, w - 56 - 33, 20, () -> focus(write));
+		Ui.round(g, x + 10, iy, w - 20, 26, 11, Ui.FIELD);
+		g.border(x + 10, iy, w - 20, 26, 11, focused == write ? 0xB0FF9560 : Ui.LINE);
+		hits.button(g, "image", x + 13, iy + 3, 20, Ui.NONE, Ui.MUTED, this::pickImage);
+		hits.button(g, "camera", x + 34, iy + 3, 20, Ui.NONE, Ui.MUTED, this::latestScreenshot);
+		write.render(g, x + 53, iy + 3, w - 53 - 34, 20, true);
+		hits.add(x + 55, iy, w - 55 - 34, 26, () -> focus(write));
 		boolean ready = !write.value().isBlank() || pending != null;
-		hits.button(g, "send", x + w - 29, iy, 20, ready ? Ui.ACCENT : Ui.RAISED, ready ? Ui.ON_ACCENT : Ui.MUTED, mx, my, this::submitMessage);
-		tooltip(g, mx, my, x + 9, iy, tr("chat.image"));
-		tooltip(g, mx, my, x + 32, iy, tr("chat.screenshot"));
+		hits.button(g, "send", x + w - 33, iy + 3, 20, ready ? Ui.ACCENT : Ui.CARD, ready ? Ui.ON_ACCENT : Ui.MUTED, this::submitMessage);
 
-		messages(g, f, c, x, py + HEAD + 1, w, bottom, mx, my);
+		messages(g, f, c, x, py + HEAD + 1, w, bottom);
+		if (hits.hover(x + 13, iy + 3, 20, 20)) label(g, tr("chat.image"), x + 13, iy - 16);
+		if (hits.hover(x + 34, iy + 3, 20, 20)) label(g, tr("chat.screenshot"), x + 34, iy - 16);
+		flushTooltip();
 	}
 
-	private void tooltip(Canvas g, int mx, int my, int x, int y, String text) {
-		if (!Hits.inside(mx, my, x, y, 20, 20)) return;
-		int w = Ui.width(Ui.Type.SMALL, text) + 10;
-		Ui.round(g, x, y - 18, w, 15, 4, Ui.HOVER);
-		Ui.text(g, Ui.Type.SMALL, text, x + 5, y - 10.5f, Ui.TEXT);
+	private void header(Canvas g, Friend f, int x, int w) {
+		Call call = net.call;
+		boolean here = call != null && call.peer.equals(f.id);
+		if (here && mod.voice.peerTalking()) Ui.round(g, x + 10, py + 7, 26, 26, 9, Ui.ONLINE);
+		Heads.withDot(g, mod, f.id, x + 12, py + 9, 22, f.online, Ui.BG_TOP);
+		int bx = x + w - 32;
+		hits.button(g, "more", bx, py + 9, 22, Ui.CARD, Ui.SOFT, () -> {
+			menu = true;
+			confirm = "";
+		});
+		if (here) {
+			Overlay.callButtons(mod, g, hits, call, bx - 24, py + 10);
+			bx -= call.state == Call.State.RINGING ? 24 : 47;
+		} else if (call == null && f.online) {
+			bx -= 26;
+			hits.button(g, "phone", bx, py + 9, 22, Ui.ACCENT, Ui.ON_ACCENT, () -> net.startCall(f.id));
+		}
+		if (f.online && !f.server.isEmpty()) {
+			bx -= 26;
+			hits.button(g, "join", bx, py + 9, 22, Ui.CARD, Ui.SOFT, () -> mod.platform.join(f.server));
+			int at = bx;
+			if (hits.hover(bx, py + 9, 22, 22)) later = () -> label(g, tr("friends.join"), at - 20, py + 34);
+		}
+		int room = bx - 6 - (x + 41);
+		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, f.name, room), x + 41, py + 15, Ui.TEXT);
+		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, status(f), room), x + 41, py + 26, f.online ? Ui.ONLINE : Ui.MUTED);
+		g.fill(x, py + HEAD, x + w, py + HEAD + 1, Ui.LINE);
 	}
 
 	private static LocalDate day(ChatMessage m) {
@@ -416,53 +538,75 @@ public final class SocialView {
 	}
 
 	/** Von unten nach oben, damit nachgeladene ältere Nachrichten die Ansicht nicht verschieben. */
-	private void messages(Canvas g, Friend f, Conversation c, int x, int top, int w, int bottom, int mx, int my) {
+	private void messages(Canvas g, Friend f, Conversation c, int x, int top, int w, int bottom) {
 		if (c.loaded && c.messages.isEmpty()) {
-			Ui.centered(g, Ui.Type.REGULAR, tr("chat.empty", f.name), x + w / 2f, (top + bottom) / 2f, Ui.MUTED);
+			Heads.draw(g, mod, f.id, x + w / 2 - 18, (top + bottom) / 2 - 34, 36);
+			Ui.centered(g, Ui.Type.REGULAR, tr("chat.empty", f.name), x + w / 2f, (top + bottom) / 2f + 16, Ui.MUTED);
 			return;
 		}
-		int textMax = Math.min(210, w - 80);
+		int textMax = Math.min(230, w - 92);
 		g.enableScissor(x, top, x + w, bottom);
-		int y = bottom - 4 + chatScroll;
-		int total = 4;
+		hits.clip(x, top, x + w, bottom);
+		int y = bottom - 6 + chat.pos;
+		int total = 6;
 		for (int i = c.messages.size() - 1; i >= 0; i--) {
 			ChatMessage m = c.messages.get(i);
 			ChatMessage prev = i > 0 ? c.messages.get(i - 1) : null;
+			ChatMessage next = i + 1 < c.messages.size() ? c.messages.get(i + 1) : null;
 			boolean mine = m.from().equals(net.myId);
 			boolean newDay = prev == null || !day(prev).equals(day(m));
-			boolean grouped = !newDay && prev.from().equals(m.from()) && m.at() - prev.at() < 300_000;
+			boolean first = newDay || !together(prev, m);
+			boolean last = next == null || !together(m, next) || !day(m).equals(day(next));
 
 			String shown = m.locked() ? tr("message.locked") : m.text();
 			List<String> lines = shown.isEmpty() ? List.of() : wrapped.computeIfAbsent(m.id(), k -> Ui.wrap(Ui.Type.REGULAR, shown, m.hasImage() ? IMG_W - 8 : textMax));
 			int imgH = m.hasImage() ? IMG_H + 6 : 0;
-			int h = imgH + (lines.isEmpty() ? 0 : lines.size() * 11 + 7);
+			int h = imgH + (lines.isEmpty() ? 0 : lines.size() * 11 + 9);
 			int by = y - h;
 			if (by < bottom && y > top) {
-				hits.add(x, Math.max(by, top), w, Math.max(0, Math.min(y, bottom) - Math.max(by, top)), () -> {});
+				hits.add(x, by, w, h, () -> { });
 				int bw = m.hasImage() ? IMG_W + 6 : 0;
-				for (String l : lines) bw = Math.max(bw, Ui.width(Ui.Type.REGULAR, l) + 14);
-				int left = mine ? x + w - 9 - bw : x + 9;
-				Ui.round(g, left, by, bw, h, 6, mine ? Ui.MINE : Ui.RAISED);
-				if (m.hasImage()) picture(g, m, left + 3, by + 3, top, bottom);
-				for (int k = 0; k < lines.size(); k++) Ui.text(g, Ui.Type.REGULAR, lines.get(k), left + 7, by + imgH + 9 + k * 11, m.locked() ? Ui.MUTED : Ui.TEXT);
-				String time = Instant.ofEpochMilli(m.at()).atZone(ZoneId.systemDefault()).format(TIME);
-				if (!grouped || Hits.inside(mx, my, x, by, w, h)) {
-					Ui.text(g, Ui.Type.SMALL, time, mine ? left - 5 - Ui.width(Ui.Type.SMALL, time) : left + bw + 5, y - 7, Ui.MUTED);
+				for (String l : lines) bw = Math.max(bw, Ui.width(Ui.Type.REGULAR, l) + 16);
+				int left = mine ? x + w - 11 - bw : x + 33;
+				int near = 4;
+				int round = Math.min(10, h / 2);
+				near = Math.min(near, round);
+				if (mine) g.bubble(left, by, bw, h, round, first ? round : near, near, round, Ui.MINE, Ui.MINE_2);
+				else g.bubble(left, by, bw, h, first ? round : near, round, round, near, Ui.CARD, Ui.CARD);
+				if (!mine && last) Heads.draw(g, mod, f.id, x + 11, y - 17, 17);
+				if (m.hasImage()) picture(g, m, left + 3, by + 3);
+				for (int k = 0; k < lines.size(); k++) {
+					Ui.text(g, Ui.Type.REGULAR, lines.get(k), left + 8, by + imgH + 10 + k * 11, m.locked() ? Ui.MUTED : Ui.TEXT);
+				}
+				if (last || hits.hover(x, by, w, h)) {
+					String time = time(m);
+					Ui.text(g, Ui.Type.TINY, time, mine ? left - 5 - Ui.width(Ui.Type.TINY, time) : left + bw + 5, y - 6, Ui.MUTED);
 				}
 			}
-			int step = h + (grouped ? 2 : 7);
+			int step = h + (first ? 8 : 2);
 			y -= step;
 			total += step;
 			if (newDay) {
-				if (y > top - 20 && y < bottom + 20) Ui.centered(g, Ui.Type.SMALL, dayName(day(m)), x + w / 2f, y - 5, Ui.MUTED);
-				y -= 18;
-				total += 18;
+				if (y > top - 20 && y < bottom + 20) {
+					String d = dayName(day(m));
+					int dw = Ui.width(Ui.Type.TINY, d) + 14;
+					Ui.round(g, x + (w - dw) / 2, y - 13, dw, 12, 6, Ui.CARD);
+					Ui.centered(g, Ui.Type.TINY, d, x + w / 2f, y - 7, Ui.SOFT);
+				}
+				y -= 22;
+				total += 22;
 			}
 		}
+		hits.unclip();
 		g.disableScissor();
-		chatMax = Math.max(0, total - (bottom - top));
-		chatScroll = Math.min(chatScroll, chatMax);
-		if (c.more && chatScroll >= chatMax - 40) net.loadHistory(f.id);
+		chat.limit(total - (bottom - top));
+		chat.bar(g, x + w - 1, top + 3, bottom - top - 6, true);
+		if (c.more && chat.pos >= chat.max - 40) net.loadHistory(f.id);
+	}
+
+	/** Aufeinanderfolgende Nachrichten derselben Person innerhalb von fünf Minuten. */
+	private static boolean together(ChatMessage a, ChatMessage b) {
+		return a.from().equals(b.from()) && b.at() - a.at() < 300_000;
 	}
 
 	private String dayName(LocalDate d) {
@@ -472,15 +616,18 @@ public final class SocialView {
 		return d.format(DAY);
 	}
 
-	private void picture(Canvas g, ChatMessage m, int x, int y, int top, int bottom) {
+	private void picture(Canvas g, ChatMessage m, int x, int y) {
 		ImageCache.Entry e = images.get(mod, m.image(), m.imageKey());
-		g.fill(x, y, x + IMG_W, y + IMG_H, 0x50000000);
+		Ui.round(g, x, y, IMG_W, IMG_H, 7, 0x60000000);
 		if (e.ready()) {
-			int[] s = inside(e, IMG_W, IMG_H);
-			g.image(e.thumb, x + (IMG_W - s[0]) / 2, y + (IMG_H - s[1]) / 2, s[0], s[1], true);
-			int from = Math.max(y, top);
-			int to = Math.min(y + IMG_H, bottom);
-			if (to > from) hits.add(x, from, IMG_W, to - from, () -> openFullscreen(e));
+			// Füllt den Rahmen aus; das ganze Bild gibt es im Vollbild.
+			double k = Math.max(IMG_W / (double) e.thumb.getWidth(), IMG_H / (double) e.thumb.getHeight());
+			int iw = (int) Math.ceil(e.thumb.getWidth() * k);
+			int ih = (int) Math.ceil(e.thumb.getHeight() * k);
+			g.clipRound(x, y, IMG_W, IMG_H, 7);
+			g.image(e.thumb, x + (IMG_W - iw) / 2, y + (IMG_H - ih) / 2, iw, ih, true);
+			g.disableScissor();
+			hits.add(x, y, IMG_W, IMG_H, () -> openFullscreen(e));
 		} else {
 			Ui.centered(g, Ui.Type.SMALL, tr(e.failed ? "image.failed" : "image.loading"), x + IMG_W / 2f, y + IMG_H / 2f, Ui.MUTED);
 		}
@@ -491,66 +638,71 @@ public final class SocialView {
 		return new int[] {Math.max(1, (int) (e.thumb.getWidth() * k)), Math.max(1, (int) (e.thumb.getHeight() * k))};
 	}
 
-	private void pendingBar(Canvas g, Friend f, int x, int y, int w, int mx, int my) {
-		Ui.round(g, x, y, w, 52, 6, Ui.RAISED);
+	private void pendingBar(Canvas g, Friend f, int x, int y, int w) {
+		Ui.card(g, x, y, w, 52, Ui.CARD);
 		if (pendingView != null && pendingView.ready()) {
-			int[] s = inside(pendingView, 70, 44);
-			g.image(pendingView.thumb, x + 4 + (70 - s[0]) / 2, y + 4 + (44 - s[1]) / 2, s[0], s[1], true);
+			int[] s = inside(pendingView, 70, 42);
+			g.image(pendingView.thumb, x + 6 + (70 - s[0]) / 2, y + 5 + (42 - s[1]) / 2, s[0], s[1], true);
 		}
-		Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, tr(busy ? "image.working" : "image.ready", f.name), w - 110), x + 82, y + 26, Ui.TEXT);
-		if (!busy) hits.button(g, "close", x + w - 24, y + 17, 18, Ui.HOVER, Ui.TEXT, mx, my, this::dropPending);
+		Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, tr(busy ? "image.working" : "image.ready", f.name), w - 116), x + 86, y + 26, Ui.TEXT);
+		if (!busy) hits.button(g, "close", x + w - 26, y + 17, 18, Ui.NONE, Ui.SOFT, this::dropPending);
 	}
 
 	/** Senden bleibt gesperrt, bis der neue Schlüssel bestätigt ist. */
-	private void keyWarning(Canvas g, Friend f, int x, int y, int w, int mx, int my) {
-		Ui.round(g, x, y, w, 40, 6, Ui.RAISED);
-		List<String> lines = Ui.wrap(Ui.Type.SMALL, tr("key.changed", f.name), w - 104);
-		for (int i = 0; i < Math.min(3, lines.size()); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 9, y + 10 + i * 10, Ui.TEXT);
-		hits.textButton(g, tr("key.check"), x + w - 87, y + 10, 78, 20, Ui.ACCENT, Ui.ON_ACCENT, mx, my, () -> code = true);
+	private void keyWarning(Canvas g, Friend f, int x, int y, int w) {
+		Ui.card(g, x, y, w, 40, Ui.CARD);
+		Ui.icon(g, "lock", x + 9, y + 13, 14, Ui.ACCENT);
+		List<String> lines = Ui.wrap(Ui.Type.SMALL, tr("key.changed", f.name), w - 116);
+		int n = Math.min(3, lines.size());
+		for (int i = 0; i < n; i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 30, y + 20 + (i - (n - 1) / 2f) * 10, Ui.TEXT);
+		hits.textButton(g, tr("key.check"), x + w - 78, y + 10, 70, 20, Ui.ACCENT, Ui.ON_ACCENT, () -> code = true);
 	}
 
-	private void code(Canvas g, Friend f, int mx, int my) {
-		hits.clear();
+	private void code(Canvas g, Friend f) {
 		hits.add(0, 0, width, height, () -> code = false);
 		boolean changed = net.keyChanged(f);
-		int w = Math.min(280, width - 30);
-		List<String> text = Ui.wrap(Ui.Type.REGULAR, tr(changed ? "code.changed" : "code.text", f.name), w - 28);
-		int h = 92 + text.size() * 12;
+		int w = Math.min(290, width - 30);
+		List<String> text = Ui.wrap(Ui.Type.REGULAR, tr(changed ? "code.changed" : "code.text", f.name), w - 32);
+		int h = 116 + text.size() * 12;
 		int x = (width - w) / 2;
 		int y = (height - h) / 2;
-		g.fill(0, 0, width, height, 0xA0100D13);
-		Ui.round(g, x, y, w, h, 9, Ui.SIDE);
-		hits.add(x, y, w, h, () -> {});
-		Ui.text(g, Ui.Type.TITLE, tr("code.title"), x + 14, y + 18, Ui.TEXT);
+		g.fill(0, 0, width, height, 0xA80C0910);
+		g.shadow(x, y, w, h, 14, 10, 22);
+		g.gradient(x, y, w, h, 14, Ui.BG_TOP, Ui.BG_BOTTOM, false);
+		g.border(x, y, w, h, 14, 0x24FFFFFF);
+		hits.add(x, y, w, h, () -> { });
+		Ui.icon(g, "lock", x + 15, y + 13, 14, Ui.ACCENT);
+		Ui.text(g, Ui.Type.TITLE, tr("code.title"), x + 34, y + 20, Ui.TEXT);
 		String c = net.safetyCode(f);
-		Ui.centered(g, Ui.Type.TITLE, c.isEmpty() ? "–" : c.substring(0, 17), x + w / 2f, y + 38, Ui.ACCENT);
-		if (!c.isEmpty()) Ui.centered(g, Ui.Type.TITLE, c.substring(18), x + w / 2f, y + 53, Ui.ACCENT);
-		for (int i = 0; i < text.size(); i++) Ui.text(g, Ui.Type.REGULAR, text.get(i), x + 14, y + 70 + i * 12, Ui.MUTED);
-		int by = y + h - 25;
+		Ui.round(g, x + 16, y + 34, w - 32, 36, 9, Ui.FIELD);
+		Ui.centered(g, Ui.Type.TITLE, c.isEmpty() ? "–" : c.substring(0, 17), x + w / 2f, y + 45, Ui.ACCENT);
+		if (!c.isEmpty()) Ui.centered(g, Ui.Type.TITLE, c.substring(18), x + w / 2f, y + 59, Ui.ACCENT);
+		for (int i = 0; i < text.size(); i++) Ui.text(g, Ui.Type.REGULAR, text.get(i), x + 16, y + 82 + i * 12, Ui.SOFT);
+		int by = y + h - 30;
 		if (changed) {
-			int half = (w - 32) / 2;
-			hits.textButton(g, tr("code.later"), x + 14, by, half, 18, Ui.RAISED, Ui.TEXT, mx, my, () -> code = false);
-			hits.textButton(g, tr("code.trust"), x + 18 + half, by, half, 18, Ui.ACCENT, Ui.ON_ACCENT, mx, my, () -> {
+			int half = (w - 38) / 2;
+			hits.textButton(g, tr("code.later"), x + 16, by, half, 20, Ui.CARD, Ui.TEXT, () -> code = false);
+			hits.textButton(g, tr("code.trust"), x + 22 + half, by, half, 20, Ui.ACCENT, Ui.ON_ACCENT, () -> {
 				net.trustKey(f);
 				wrapped.clear();
 				code = false;
 			});
 		} else {
-			hits.textButton(g, tr("code.close"), x + 14, by, w - 28, 18, Ui.RAISED, Ui.TEXT, mx, my, () -> code = false);
+			hits.textButton(g, tr("code.close"), x + 16, by, w - 32, 20, Ui.CARD, Ui.TEXT, () -> code = false);
 		}
 	}
 
 	// ---------------------------------------------------------------- Menü und Vollbild
 
-	private void menu(Canvas g, Friend f, int mx, int my) {
-		hits.clear();
+	private void menu(Canvas g, Friend f) {
 		hits.add(0, 0, width, height, () -> menu = false);
-		int w = 130;
-		int x = px + pw - w - 9;
-		int y = py + 31;
-		Ui.round(g, x, y, w, 72, 7, Ui.HOVER);
-		hits.add(x, y, w, 72, () -> {});
-		hits.textButton(g, tr("code.title"), x + 4, y + 4, w - 8, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> {
+		int w = 138;
+		int x = px + pw - w - 10;
+		int y = py + 34;
+		g.shadow(x, y, w, 74, 10, 8, 24);
+		Ui.card(g, x, y, w, 74, 0xFF2E2639);
+		hits.add(x, y, w, 74, () -> { });
+		menuItem(g, "lock", tr("code.title"), x + 4, y + 4, w - 8, Ui.SOFT, Ui.TEXT, () -> {
 			menu = false;
 			code = true;
 		});
@@ -558,7 +710,7 @@ public final class SocialView {
 		for (int i = 0; i < 2; i++) {
 			String key = keys[i];
 			boolean sure = confirm.equals(key);
-			hits.textButton(g, tr("menu." + key + (sure ? ".sure" : "")), x + 4, y + 26 + i * 22, w - 8, 20, sure ? Ui.DANGER : Ui.RAISED, Ui.TEXT, mx, my, () -> {
+			menuItem(g, i == 0 ? "close" : "block", tr("menu." + key + (sure ? ".sure" : "")), x + 4, y + 26 + i * 22, w - 8, Ui.DANGER, sure ? Ui.DANGER : Ui.TEXT, () -> {
 				if (!sure) {
 					confirm = key;
 					return;
@@ -570,19 +722,25 @@ public final class SocialView {
 		}
 	}
 
-	private void fullscreen(Canvas g, int mx, int my) {
+	private void menuItem(Canvas g, String icon, String text, int x, int y, int w, int iconColor, int color, Runnable action) {
+		if (hits.hover(x, y, w, 21)) Ui.round(g, x, y, w, 21, 7, Ui.CARD_HOVER);
+		Ui.icon(g, icon, x + 6, y + 5, 11, iconColor);
+		Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, text, w - 28), x + 23, y + 10.5f, color);
+		hits.add(x, y, w, 21, action);
+	}
+
+	private void fullscreen(Canvas g) {
 		ImageCache.Entry e = fullscreen;
 		if (!e.ready()) {
 			fullscreen = null;
 			return;
 		}
-		hits.clear();
 		hits.add(0, 0, width, height, () -> fullscreen = null);
-		g.fill(0, 0, width, height, 0xE0100D13);
+		g.fill(0, 0, width, height, 0xE80C0910);
 		int[] s = inside(e, width - 40, height - 56);
 		g.image(fullImage, (width - s[0]) / 2, 34 + (height - 56 - s[1]) / 2, s[0], s[1], true);
-		hits.button(g, "close", width - 28, 7, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> fullscreen = null);
-		hits.button(g, "save", width - 52, 7, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> save(e.data));
+		hits.button(g, "close", width - 30, 7, 22, Ui.CARD, Ui.TEXT, () -> fullscreen = null);
+		hits.button(g, "save", width - 56, 7, 22, Ui.CARD, Ui.TEXT, () -> save(e.data));
 	}
 
 	private Path screenshots() {
@@ -600,90 +758,9 @@ public final class SocialView {
 		}
 	}
 
-	// ---------------------------------------------------------------- Einstellungen
-
-	private void settings(Canvas g, int mx, int my) {
-		int x = px + SIDE + 14;
-		int w = pw - SIDE - 28;
-		int top = py + 9;
-		int bottom = py + ph - 9;
-		boolean over = Hits.inside(mx, my, px + SIDE, top, pw - SIDE, bottom - top);
-		int hx = over ? mx : -1;
-		int hy = over ? my : -1;
-		g.enableScissor(px + SIDE, top, px + pw, bottom);
-		int y = top - settingsScroll;
-		Ui.text(g, Ui.Type.TITLE, tr("settings.title"), x, y + 9, Ui.TEXT);
-		y += 26;
-		y = option(g, "share", tr(mod.config.shareServer ? "on" : "off"), x, y, w, top, bottom, hx, hy, () -> mod.config.shareServer ^= true);
-		y = option(g, "notify", tr(mod.config.notifications ? "on" : "off"), x, y, w, top, bottom, hx, hy, () -> mod.config.notifications ^= true);
-		y = option(g, "mode", tr(mod.config.pushToTalk ? "settings.mode.ptt" : "settings.mode.open", mod.platform.keyName("talk")),
-			x, y, w, top, bottom, hx, hy, () -> mod.config.pushToTalk ^= true);
-		y = option(g, "mic", device(mod.config.microphone), x, y, w, top, bottom, hx, hy, () -> {
-			mod.config.microphone = next(mics, mod.config.microphone);
-			restartVoice();
-		});
-		y = option(g, "speaker", device(mod.config.speaker), x, y, w, top, bottom, hx, hy, () -> {
-			mod.config.speaker = next(speakers, mod.config.speaker);
-			restartVoice();
-		});
-		y = option(g, "volume", mod.config.volume + " %", x, y, w, top, bottom, hx, hy,
-			() -> mod.config.volume = mod.config.volume >= 200 ? 0 : mod.config.volume / 25 * 25 + 25);
-
-		Ui.text(g, Ui.Type.REGULAR, tr("settings.server"), x, y + 8, Ui.TEXT);
-		y += 16;
-		address.render(g, x, y, w - 84, 20);
-		if (y >= top && y + 20 <= bottom) {
-			hits.add(x, y, w - 84, 20, () -> focus(address));
-			hits.textButton(g, tr("settings.connect"), x + w - 80, y, 80, 20, Ui.ACCENT, Ui.ON_ACCENT, hx, hy, this::submitAddress);
-		}
-		y += 30;
-		if (!net.blocked.isEmpty()) {
-			Ui.text(g, Ui.Type.REGULAR, tr("settings.blocked"), x, y + 6, Ui.TEXT);
-			y += 16;
-			for (Friend b : net.blocked) {
-				Heads.draw(g, mod, b.id, x, y + 3, 14);
-				Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, b.name, w - 110), x + 20, y + 10, Ui.MUTED);
-				if (y >= top && y + 20 <= bottom) {
-					hits.textButton(g, tr("settings.unblock"), x + w - 80, y, 80, 20, Ui.RAISED, Ui.TEXT, hx, hy, () -> net.unblock(b.id));
-				}
-				y += 23;
-			}
-		}
-		g.disableScissor();
-		settingsMax = Math.max(0, y + settingsScroll - bottom);
-		settingsScroll = Math.min(settingsScroll, settingsMax);
-	}
-
-	private int option(Canvas g, String key, String value, int x, int y, int w, int top, int bottom, int mx, int my, Runnable change) {
-		int bw = Math.min(130, w / 2);
-		Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, tr("settings." + key), w - bw - 8), x, y + 7, Ui.TEXT);
-		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, tr("settings." + key + ".text"), w - bw - 8), x, y + 17, Ui.MUTED);
-		if (y + 1 >= top && y + 21 <= bottom) {
-			hits.textButton(g, value, x + w - bw, y + 1, bw, 20, Ui.RAISED, Ui.TEXT, mx, my, () -> {
-				change.run();
-				mod.config.save();
-			});
-		}
-		return y + 28;
-	}
-
-	private String device(String name) {
-		return name == null || name.isEmpty() ? tr("settings.default") : name;
-	}
-
-	/** Standard → Gerät 1 → Gerät 2 → … → Standard */
-	private static String next(List<String> all, String current) {
-		int i = all.indexOf(current) + 1;
-		return i < all.size() ? all.get(i) : "";
-	}
-
-	private void restartVoice() {
-		if (net.call != null && net.call.state == Call.State.LIVE) mod.voice.start(mod.config.microphone, mod.config.speaker);
-	}
-
 	// ================================================================ Aktionen
 
-	private void submitFriend() {
+	void submitFriend() {
 		String name = add.value().trim();
 		if (name.isEmpty()) {
 			focus(add);
@@ -691,13 +768,6 @@ public final class SocialView {
 		}
 		net.addFriend(name);
 		add.set("");
-	}
-
-	private void submitAddress() {
-		mod.config.server = address.value().trim();
-		mod.config.save();
-		settings = false;
-		net.connect(mod.config.address());
 	}
 
 	private void submitMessage() {
@@ -709,7 +779,7 @@ public final class SocialView {
 			if (text.isEmpty()) return;
 			if (!net.sendMessage(to, text, null)) return; // Text stehen lassen
 			write.set("");
-			chatScroll = 0;
+			chat.pos = 0;
 			return;
 		}
 		if (net.friend(to) != null && net.keyChanged(net.friend(to))) {
@@ -729,7 +799,7 @@ public final class SocialView {
 			if (to.equals(selected)) {
 				dropPending();
 				write.set("");
-				chatScroll = 0;
+				chat.pos = 0;
 			}
 		}, mod.platform::execute);
 	}
@@ -792,6 +862,7 @@ public final class SocialView {
 				pending = data;
 				pendingView = ImageCache.preview(mod, data);
 				focus(write);
+				dirty = true;
 			}
 		}, mod.platform::execute);
 	}
@@ -799,38 +870,39 @@ public final class SocialView {
 	// ================================================================ Eingaben
 
 	public void filesDropped(List<Path> files) {
-		if (!files.isEmpty() && !settings) attach(files.get(0));
+		if (!files.isEmpty() && page == Page.CHATS) attach(files.get(0));
 	}
 
 	/** Klick mit der linken Maustaste. */
 	public void click(double mx, double my) {
+		dirty = true;
+		if (capturing() != null) {
+			captured(); // irgendwohin geklickt: abbrechen
+			return;
+		}
 		focus(null);
 		hits.click(mx, my);
+	}
+
+	public void released() {
+		settingsPage.release();
 		dirty = true;
 	}
 
 	public void scroll(double mx, double my, double dy) {
-		int step = (int) Math.round(dy * 22);
-		if (menu || code || fullscreen != null) return;
-		if (mx < px + SIDE) listScroll = clamp(listScroll - step, listMax);
-		else if (settings) settingsScroll = clamp(settingsScroll - step, settingsMax);
-		else chatScroll = clamp(chatScroll + step, chatMax);
+		int step = -(int) Math.round(dy * 24);
 		dirty = true;
-	}
-
-	private static int clamp(int v, int max) {
-		return Math.max(0, Math.min(max, v));
-	}
-
-	private TextInput focusedInput() {
-		return add.focused ? add : address.focused && settings ? address : write.focused && selected != null && !settings ? write : null;
+		if (page == Page.SETTINGS) settingsPage.scroll(step);
+		else if (menu || code || fullscreen != null) return;
+		else if (page == Page.FRIENDS) friendsPage.scroll.move(step);
+		else if (mx < px + RAIL + COLUMN) list.move(step);
+		else chat.move(-step);
 	}
 
 	public void typed(String text) {
-		TextInput t = focusedInput();
-		if (t == null) return;
-		t.insert(text);
-		if (t == write) net.typing(selected);
+		if (focused == null) return;
+		focused.insert(text);
+		if (focused == write && selected != null) net.typing(selected);
 		dirty = true;
 	}
 
@@ -840,17 +912,17 @@ public final class SocialView {
 			if (fullscreen != null) fullscreen = null;
 			else if (menu) menu = false;
 			else if (code) code = false;
+			else if (page == Page.SETTINGS && settingsPage.popupOpen()) settingsPage.closePopup();
 			else mod.platform.closeScreen();
 			return;
 		}
-		TextInput t = focusedInput();
-		if (t == null) return;
+		if (focused == null) return;
 		if (key == Key.ENTER) {
-			if (t == add) submitFriend();
-			else if (t == address) submitAddress();
-			else submitMessage();
+			if (focused == add) submitFriend();
+			else if (focused == write) submitMessage();
+			else if (focused == settingsPage.address) settingsPage.submitAddress();
 			return;
 		}
-		t.key(key, ctrl);
+		focused.key(key, ctrl);
 	}
 }

@@ -35,12 +35,16 @@ final class TextInput {
 		return mx >= x && mx < x + w && my >= y && my < y + h;
 	}
 
-	void render(Canvas g, int x, int y, int w, int h) {
+	/** bare: ohne eigene Fläche, wenn das Feld schon in einer Leiste sitzt. */
+	void render(Canvas g, int x, int y, int w, int h, boolean bare) {
 		this.x = x;
 		this.y = y;
 		this.w = w;
 		this.h = h;
-		Ui.round(g, x, y, w, h, 5, focused ? Ui.HOVER : Ui.RAISED);
+		if (!bare) {
+			Ui.round(g, x, y, w, h, 7, Ui.FIELD);
+			g.border(x, y, w, h, 7, focused ? 0xB0FF9560 : Ui.LINE);
+		}
 		int cy = y + h / 2;
 		int inner = w - 14;
 		if (value.isEmpty() && !focused) {

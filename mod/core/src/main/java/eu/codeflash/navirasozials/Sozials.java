@@ -73,15 +73,25 @@ public final class Sozials implements SocialClient.Listener {
 		}
 		Call call = client.call;
 		if (call != null && call.state != Call.State.LIVE && ticks % 40 == 0) {
-			if (call.state == Call.State.INCOMING) Chime.play(config.speaker, 659, 784, 988);
-			else Chime.play(config.speaker, 440);
+			if (call.state == Call.State.INCOMING) chime(659, 784, 988);
+			else chime(440);
 		}
+	}
+
+	private void chime(double... tones) {
+		if (config.sounds) Chime.play(config.speaker, tones);
 	}
 
 	/** Öffnet das Fenster; bei einem Call gleich den passenden Chat. */
 	public void open() {
 		if (view == null) view = new SocialView(this, client.call == null ? null : client.call.peer);
 		platform.openScreen();
+	}
+
+	/** Vom Adapter aufzurufen, sobald der Bildschirm da ist. settings: gleich mit den Einstellungen, etwa aus Mod Menu. */
+	public void shown(boolean settings) {
+		if (view == null) view = new SocialView(this, null);
+		if (settings) view.showSettings();
 	}
 
 	/** Vom Adapter aufzurufen, wenn der Bildschirm verschwindet. */
@@ -93,7 +103,7 @@ public final class Sozials implements SocialClient.Listener {
 	public void toggleMute() {
 		if (client.call == null) return;
 		muted = !muted;
-		Chime.play(config.speaker, muted ? 392 : 587);
+		chime(muted ? 392 : 587);
 	}
 
 	// ---------------------------------------------------------------- Ereignisse vom Server
@@ -101,7 +111,7 @@ public final class Sozials implements SocialClient.Listener {
 	@Override
 	public void onNotice(String code, String name) {
 		overlay.toast(tr("title.friends"), tr("notice." + code, name));
-		if (!code.equals("sent")) Chime.play(config.speaker, 587, 880);
+		if (!code.equals("sent")) chime(587, 880);
 	}
 
 	@Override
@@ -117,7 +127,7 @@ public final class Sozials implements SocialClient.Listener {
 		}
 		if (!config.notifications) return;
 		overlay.toast(from, m.locked() ? tr("message.locked") : m.text().isEmpty() ? tr("message.image") : m.text().replace('\n', ' '));
-		Chime.play(config.speaker, 880);
+		chime(880);
 	}
 
 	@Override

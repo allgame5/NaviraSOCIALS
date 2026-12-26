@@ -43,6 +43,8 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 
 	private final Minecraft mc = Minecraft.getInstance();
 	private Sozials sozials;
+	/** Für Mod Menu, das den Einstiegspunkt selbst erzeugt. */
+	static SozialsClient instance;
 	private final Picture overlay = new Picture();
 
 	//#if MC >= 12109
@@ -59,6 +61,7 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 
 	@Override
 	public void onInitializeClient() {
+		instance = this;
 		openKey = key("open", InputConstants.KEY_O);
 		muteKey = key("mute", InputConstants.KEY_N);
 		talkKey = key("talk", InputConstants.KEY_B);
@@ -151,10 +154,67 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 				closeScreen();
 				next();
 			}
-			case 3 -> finish(s == null);
+			case 3 -> { // Einstellungen so öffnen, wie es Mod Menu tut
+				if (s != null) finish(false);
+				Screen settings = modMenuScreen();
+				if (settings == null) finish(false);
+				else show(settings);
+				next();
+			}
+			case 4 -> { // Kategorie „Tasten“, dann die mittlere Zeile anklicken
+				if (s == null || s.drawn < 5) break;
+				click(100, 106, false);
+				next();
+			}
+			case 5 -> {
+				if (testTicks < 20) break;
+				click(60, 94, true);
+				if (!"mute".equals(sozials.view.capturing())) finish(false);
+				next();
+			}
+			case 6 -> {
+				if (testTicks < 60) break;
+				boolean ok = s != null && s.bind(InputConstants.getKey("key.keyboard.e")) && !muteKey.isDefault() && !keyConflict("mute").isEmpty();
+				System.out.println("NAVIRASOZIALS Taste: " + keyName("mute") + ", auch belegt mit: " + keyConflict("mute"));
+				if (ok) next();
+				else finish(false);
+			}
+			case 7 -> {
+				if (testTicks < 80) break;
+				resetKey("mute");
+				boolean ok = muteKey.isDefault() && keyConflict("mute").isEmpty();
+				closeScreen();
+				next();
+				if (!ok) finish(false);
+			}
+			case 8 -> finish(s == null);
 			default -> { }
 		}
 		if (testTicks > 2400) finish(false);
+	}
+
+	/** Klick im Fenster, x von links oder von rechts gemessen. */
+	private void click(int x, int y, boolean fromRight) {
+		int w = mc.getWindow().getGuiScaledWidth();
+		int h = mc.getWindow().getGuiScaledHeight();
+		int left = (w - Math.min(560, w - 24)) / 2;
+		int top = (h - Math.min(330, h - 20)) / 2;
+		sozials.view.click(fromRight ? w - left - x : left + x, top + y);
+	}
+
+	/** Mit installiertem Mod Menu dessen echter Weg zu unseren Einstellungen. */
+	private Screen modMenuScreen() {
+		boolean installed = FabricLoader.getInstance().isModLoaded("modmenu");
+		System.out.println("NAVIRASOZIALS Mod Menu " + (installed ? "installiert" : "nicht dabei"));
+		if (!installed) return new SozialsScreen(this, screen(), true);
+		try {
+			for (var m : Class.forName("com.terraformersmc.modmenu.ModMenu").getMethods()) {
+				if (m.getName().equals("getConfigScreen")) return (Screen) m.invoke(null, "navirasozials", screen());
+			}
+		} catch (ReflectiveOperationException e) {
+			e.printStackTrace();
+		}
+		return null;
 	}
 
 	private void next() {
@@ -163,6 +223,7 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	}
 
 	private void finish(boolean ok) {
+		if (testStep == 9) return;
 		System.out.println(ok ? "NAVIRASOZIALS_SELFTEST_OK" : "NAVIRASOZIALS_SELFTEST_FAILED bei Schritt " + testStep + ", " + screen());
 		testStep = 9;
 		testTicks = -100000;
@@ -262,7 +323,7 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	@Override
 	public void openScreen() {
 		Screen current = screen();
-		if (!(current instanceof SozialsScreen)) show(new SozialsScreen(this, current));
+		if (!(current instanceof SozialsScreen)) show(new SozialsScreen(this, current, false));
 	}
 
 	@Override
@@ -304,6 +365,43 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	@Override
 	public String keyName(String key) {
 		// Mit Zahl aufgerufen, weil es die Fassung ohne in 26.4 nicht mehr gibt.
-		return (key.equals("talk") ? talkKey : openKey).getTranslatedKeyMessage().getString(100);
+		return mapping(key).getTranslatedKeyMessage().getString(100);
+	}
+
+	private KeyMapping mapping(String key) {
+		return switch (key) {
+			case "talk" -> talkKey;
+			case "mute" -> muteKey;
+			default -> openKey;
+		};
+	}
+
+	@Override
+	public String keyConflict(String key) {
+		KeyMapping mine = mapping(key);
+		if (mine.isUnbound()) return "";
+		for (KeyMapping other : mc.options.keyMappings) {
+			// Die Debug-Tasten gelten nur zusammen mit F3.
+			if (other == mine || other.getName().startsWith("key.debug.") || !mine.same(other)) continue;
+			return Component.translatable(other.getName()).getString(100);
+		}
+		return "";
+	}
+
+	@Override
+	public boolean keyIsDefault(String key) {
+		return mapping(key).isDefault();
+	}
+
+	@Override
+	public void resetKey(String key) {
+		bind(key, mapping(key).getDefaultKey());
+	}
+
+	/** Gilt sofort und steht danach auch so in den Tasteneinstellungen von Minecraft. */
+	void bind(String key, InputConstants.Key to) {
+		mapping(key).setKey(to);
+		KeyMapping.resetMapping();
+		mc.options.save();
 	}
 }

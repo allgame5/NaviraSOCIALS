@@ -17,6 +17,8 @@ public final class Config {
 	/** Freunde sehen die Serveradresse und können nachkommen. */
 	public boolean shareServer = false;
 	public boolean notifications = true;
+	/** Töne für Nachrichten, Anfragen und Klingeln. */
+	public boolean sounds = true;
 	public boolean pushToTalk = false;
 	public String microphone = "";
 	public String speaker = "";

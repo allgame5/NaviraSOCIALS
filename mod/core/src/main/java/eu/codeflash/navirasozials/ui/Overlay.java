@@ -52,7 +52,7 @@ public final class Overlay {
 		toasts.removeIf(t -> now - t.at > SHOW_MS);
 		Call call = mod.client.call;
 		if (call == null && toasts.isEmpty()) {
-			hits.clear();
+			hits.begin(-1, -1);
 			return null;
 		}
 		left = guiWidth - WIDTH_ALL;
@@ -61,7 +61,7 @@ public final class Overlay {
 		boolean moving = toasts.stream().anyMatch(t -> now - t.at < 260 || SHOW_MS - (now - t.at) < 260);
 		if (surface.version != 0 && surface.x == left && hover == lastHover && now - lastDraw < (moving ? 25 : 150)) return surface;
 		lastDraw = now;
-		hits.clear();
+		hits.begin(x, my);
 		Canvas g = surface.begin(0, 0, WIDTH_ALL, HEIGHT, guiScale);
 		int y = 6;
 		if (call != null) y = call(g, call, y, x, my);
@@ -81,7 +81,8 @@ public final class Overlay {
 		List<String> lines = Ui.wrap(Ui.Type.SMALL, t.text, w - 16);
 		int h = 21 + lines.size() * 10;
 		int y = bottom - h;
-		Ui.round(g, x, y, w, h, 7, Ui.HOVER);
+		g.shadow(x, y, w, h, 9, 6, 26);
+		Ui.card(g, x, y, w, h, Ui.CARD_HOVER);
 		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, t.title, w - 16), x + 8, y + 11, Ui.ACCENT);
 		for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 8, y + 21 + i * 10, Ui.TEXT);
 	}
@@ -100,7 +101,7 @@ public final class Overlay {
 				lines = List.of(lines.get(0), cut + "…");
 			}
 			int h = 20 + lines.size() * 10;
-			Ui.round(g, x, y, WIDTH, h, 7, Ui.PANEL);
+			panel(g, x, y, WIDTH, h);
 			if (t.head != null) Heads.draw(g, mod, t.head, x + 8, y + 8, 16);
 			Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, t.title, WIDTH - left - 8), x + left, y + 11, t.head == null ? Ui.ACCENT : Ui.TEXT);
 			for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + left, y + 21 + i * 10, Ui.MUTED);
@@ -108,13 +109,19 @@ public final class Overlay {
 		}
 	}
 
+	private static void panel(Canvas g, int x, int y, int w, int h) {
+		g.shadow(x, y, w, h, 10, 6, 22);
+		g.gradient(x, y, w, h, 10, 0xF2261F30, 0xF2191520, false);
+		g.border(x, y, w, h, 10, Ui.LINE);
+	}
+
 	private int call(Canvas g, Call c, int y, int mx, int my) {
 		Friend f = mod.client.friend(c.peer);
 		String name = f == null ? "?" : f.name;
 		boolean mouse = mx >= 0;
 		int x = WIDTH_ALL - 6 - WIDTH;
-		Ui.round(g, x, y, WIDTH, 32, 7, Ui.PANEL);
-		if (mod.voice.peerTalking()) Ui.round(g, x + 6, y + 6, 20, 20, 3, Ui.ONLINE);
+		panel(g, x, y, WIDTH, 32);
+		if (mod.voice.peerTalking()) Ui.round(g, x + 6, y + 6, 20, 20, 7, Ui.ONLINE);
 		Heads.draw(g, mod, c.peer, x + 8, y + 8, 16);
 		int buttons = !mouse ? 0 : c.state == Call.State.RINGING ? 1 : 2;
 		int room = WIDTH - 40 - buttons * 23;
@@ -124,19 +131,19 @@ public final class Overlay {
 		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, line, room), x + 32, y + 21, c.state == Call.State.LIVE && !mod.muted ? Ui.ONLINE : Ui.MUTED);
 		if (mouse) {
 			int bx = x + WIDTH - 27;
-			callButtons(mod, g, hits, c, bx, y + 6, mx, my);
+			callButtons(mod, g, hits, c, bx, y + 6);
 		}
 		return y + 37;
 	}
 
 	/** Zeichnet die Knöpfe von rechts nach links; bx ist die Position des rechten. */
-	static void callButtons(Sozials mod, Canvas g, Hits hits, Call c, int bx, int y, int mx, int my) {
-		hits.button(g, "hangup", bx, y, 20, Ui.DANGER, Ui.TEXT, mx, my, mod.client::endCall);
+	static void callButtons(Sozials mod, Canvas g, Hits hits, Call c, int bx, int y) {
+		hits.button(g, "hangup", bx, y, 20, Ui.DANGER, Ui.TEXT, mod.client::endCall);
 		if (c.state == Call.State.INCOMING) {
-			hits.button(g, "phone", bx - 23, y, 20, Ui.ONLINE, Ui.ON_ACCENT, mx, my, mod.client::acceptCall);
+			hits.button(g, "phone", bx - 23, y, 20, Ui.ONLINE, Ui.ON_ACCENT, mod.client::acceptCall);
 		} else if (c.state == Call.State.LIVE) {
-			hits.button(g, mod.muted ? "mic_off" : "mic", bx - 23, y, 20, mod.muted ? Ui.ACCENT : Ui.RAISED,
-				mod.muted ? Ui.ON_ACCENT : Ui.TEXT, mx, my, mod::toggleMute);
+			hits.button(g, mod.muted ? "mic_off" : "mic", bx - 23, y, 20, mod.muted ? Ui.ACCENT : Ui.CARD_HOVER,
+				mod.muted ? Ui.ON_ACCENT : Ui.TEXT, mod::toggleMute);
 		}
 	}
 

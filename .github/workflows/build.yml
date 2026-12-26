@@ -106,6 +106,22 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { name: NaviraSOZIALS, path: mod/dist }
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 imagemagick
+      # Das echte Mod Menu samt Zubehör, damit auch der Weg über dessen Zahnrad geprüft wird.
+      - name: Mod Menu holen
+        env:
+          MC: ${{ matrix.mc }}
+        run: |
+          mkdir -p modmenu
+          hole() {
+            curl -sfG -A "allgame5/NaviraSOZIALS" "https://api.modrinth.com/v2/project/$1/version" \
+              --data-urlencode "game_versions=[\"$MC\"]" --data-urlencode 'loaders=["fabric"]' > "/tmp/$1.json" || return 0
+            url=$(jq -r '.[0].files | (map(select(.primary)) + .)[0].url // empty' "/tmp/$1.json")
+            [ -n "$url" ] && curl -sfL -A "allgame5/NaviraSOZIALS" -o "modmenu/$1.jar" "$url" || echo "Kein $1 für $MC"
+          }
+          hole modmenu
+          # P7dR8mSH ist die Fabric API, die ist schon dabei.
+          for id in $(jq -r '.[0].dependencies[]? | select(.dependency_type == "required" and .project_id != "P7dR8mSH") | .project_id' /tmp/modmenu.json); do hole "$id"; done
+          ls -la modmenu
       - name: Spiel starten
         env:
           DISPLAY: ':99'
@@ -148,7 +164,7 @@ jobs:
           for d in /tmp/start/start-*; do
             m=${d##*/start-}
             ls "$d"/bilder/*.png 2>/dev/null | tail -12 | xargs -r -d '\n' sh -c 'montage "$@" -tile 3x -geometry 800x500+2+2 -quality 85 "bilder/'"$m"'.jpg"' _ || true
-            grep -E 'SELFTEST|Loading Minecraft|navirasozials-mc' "$d/start.log" > "bilder/$m.txt" || true
+            grep -E 'NAVIRASOZIALS|modmenu|Loading Minecraft|navirasozials-mc' "$d/start.log" > "bilder/$m.txt" || true
           done
           git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Ergebnis von ${GITHUB_SHA::7}"

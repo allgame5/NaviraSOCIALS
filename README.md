@@ -34,7 +34,7 @@ Lade den ganzen Ordner in ein GitHub-Repo hoch. Unter *Actions* passiert dann vo
 2. **Eine Jar für alle** – Kern und Adapter werden zu einer Datei. Sie liegt beim Lauf unter *Artifacts* als `NaviraSOZIALS`.
 3. **Starttest …** – jedes Minecraft wird mit dieser Jar wirklich gestartet und das Fenster geöffnet. Erst wenn das grün ist, läuft die Version sicher.
 
-Scheitert eine Version, enthält die Jar trotzdem alle anderen. Ein Tag wie `v1.2.0` legt ein Release an, wenn alle Starttests grün sind.
+Scheitert eine Version, enthält die Jar trotzdem alle anderen. Ein Tag wie `v1.3.0` legt ein Release an, wenn alle Starttests grün sind.
 
 Die Adresse deines Servers steht in `mod/gradle.properties` (`default_server`).
 
@@ -48,7 +48,7 @@ Die Jar und die [Fabric API](https://modrinth.com/mod/fabric-api) für die eigen
 | N | Im Call stummschalten |
 | B | Push-to-Talk (in den Einstellungen einschalten) |
 
-Alle Tasten lassen sich in den Minecraft-Einstellungen ändern. Bilder: Bild-Knopf, Kamera-Knopf (letzter Screenshot) oder Datei ins Fenster ziehen.
+Alle Tasten lassen sich im Fenster unter *Einstellungen → Tasten* ändern, genauso in den Minecraft-Einstellungen. Mit [Mod Menu](https://modrinth.com/mod/modmenu) öffnet das Zahnrad bei NaviraSOZIALS dieselben Einstellungen. Bilder: Bild-Knopf, Kamera-Knopf (letzter Screenshot) oder Datei ins Fenster ziehen.
 
 ## Lokal ausprobieren
 
@@ -83,5 +83,5 @@ Die Schrift DM Sans steht unter der SIL Open Font License (`mod/DM-Sans-LICENSE.
 ## Aufbau der Mod
 
 - `mod/core` – Oberfläche, Chat, Verschlüsselung und Ton. Kennt Minecraft nicht.
-- `mod/adapter` – drei Dateien, die den Kern mit Minecraft verbinden. Unterschiede stehen in Zeilen wie `//#if MC >= 260000`.
+- `mod/adapter` – die Dateien, die den Kern mit Minecraft und Mod Menu verbinden. Unterschiede stehen in Zeilen wie `//#if MC >= 260000`.
 - `mod/versions.json` – die unterstützten Versionen. Für eine neue Minecraft-Version kommt hier eine Zeile dazu.

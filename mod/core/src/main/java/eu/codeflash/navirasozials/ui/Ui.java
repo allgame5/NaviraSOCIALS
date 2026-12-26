@@ -16,18 +16,26 @@ import java.util.Map;
 
 /** Farben, Schrift, runde Flächen und Icons – alles, was das Aussehen bestimmt. */
 public final class Ui {
-	public static final int PANEL = 0xF81C1820;
-	public static final int SIDE = 0xFF241F2A;
-	public static final int RAISED = 0xFF312A39;
-	public static final int HOVER = 0xFF40374A;
-	public static final int LINE = 0xFF352E3D;
-	public static final int TEXT = 0xFFF3EDF2;
-	public static final int MUTED = 0xFFAA9CAE;
-	public static final int ACCENT = 0xFFFF8A5C;
-	public static final int ON_ACCENT = 0xFF2B1410;
-	public static final int MINE = 0xFF6A3B57;
-	public static final int ONLINE = 0xFF6FD08C;
-	public static final int DANGER = 0xFFD9485F;
+	static final int BG_TOP = 0xFF241D2D;
+	static final int BG_BOTTOM = 0xFF17131D;
+	static final int RAIL = 0xFF120F17;
+	static final int COLUMN = 0x40120E17;
+	static final int CARD = 0xFF2C2536;
+	static final int CARD_HOVER = 0xFF3A3047;
+	static final int FIELD = 0xFF16121C;
+	static final int LINE = 0x16FFFFFF;
+	static final int TEXT = 0xFFF6F1F7;
+	static final int SOFT = 0xFFCDC2D3;
+	static final int MUTED = 0xFF978BA2;
+	static final int ACCENT = 0xFFFF9560;
+	static final int ACCENT_2 = 0xFFFF6B84;
+	static final int ON_ACCENT = 0xFF2B1118;
+	static final int MINE = 0xFF8C4A78;
+	static final int MINE_2 = 0xFF69407F;
+	static final int ONLINE = 0xFF62D98B;
+	static final int DANGER = 0xFFE2506B;
+	/** Durchsichtig: Knopf ohne Fläche. */
+	static final int NONE = 0;
 
 	private static final FontRenderContext METRICS = new FontRenderContext(null, true, true);
 	private static final Font BASE = load("dmsans_regular");
@@ -37,7 +45,7 @@ public final class Ui {
 	private Ui() {}
 
 	public enum Type {
-		SMALL(7.5f, false), REGULAR(9, false), BOLD(9, true), TITLE(13, true);
+		TINY(6.5f, false), SMALL(7.5f, false), SMALL_BOLD(7.5f, true), REGULAR(9, false), BOLD(9, true), TITLE(13, true), BIG(16, true);
 
 		private final float cap;
 		private final Font font;
@@ -123,6 +131,31 @@ public final class Ui {
 
 	static void round(Canvas g, int x, int y, int w, int h, int r, int color) {
 		g.round(x, y, w, h, Math.min(r, Math.min(w, h) / 2), color);
+	}
+
+	/** Fläche im Akzent-Verlauf, für das Wichtigste auf einer Seite. */
+	static void accent(Canvas g, int x, int y, int w, int h, int r) {
+		g.gradient(x, y, w, h, r, ACCENT, ACCENT_2, true);
+	}
+
+	/** Karte mit feinem Rand. */
+	static void card(Canvas g, int x, int y, int w, int h, int color) {
+		round(g, x, y, w, h, 9, color);
+		g.border(x, y, w, h, 9, LINE);
+	}
+
+	/** Kleine Zahl im Akzent-Verlauf; x ist die rechte Kante. */
+	static void badge(Canvas g, int n, int right, int cy) {
+		String t = n > 99 ? "99+" : String.valueOf(n);
+		int w = Math.max(12, width(Type.TINY, t) + 7);
+		accent(g, right - w, cy - 6, w, 12, 6);
+		centered(g, Type.TINY, t, right - w / 2f, cy, ON_ACCENT);
+	}
+
+	static int mix(int a, int b, double t) {
+		int out = 0;
+		for (int s = 0; s < 32; s += 8) out |= (int) Math.round((a >>> s & 255) * (1 - t) + (b >>> s & 255) * t) << s;
+		return out;
 	}
 
 	static void icon(Canvas g, String name, int x, int y, int size, int color) {

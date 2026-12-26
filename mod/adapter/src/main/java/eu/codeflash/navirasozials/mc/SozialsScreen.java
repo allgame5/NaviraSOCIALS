@@ -20,16 +20,21 @@ import java.util.List;
 final class SozialsScreen extends Screen {
 	private final SozialsClient client;
 	final Screen parent;
+	/** Beim ersten Öffnen gleich die Einstellungen zeigen, etwa aus Mod Menu. */
+	private boolean settings;
+	/** Bis die gerade belegte Taste losgelassen wird, soll sie noch nichts auslösen. */
+	private boolean justBound;
 	private final Picture picture = new Picture();
 	/** Unsichtbar. Sagt Minecraft, wann getippt wird, damit das System Texteingaben liefert. */
 	private EditBox typing;
 	boolean talkHeld;
 	int drawn;
 
-	SozialsScreen(SozialsClient client, Screen parent) {
+	SozialsScreen(SozialsClient client, Screen parent, boolean settings) {
 		super(Component.literal("NaviraSOZIALS"));
 		this.client = client;
 		this.parent = parent;
+		this.settings = settings;
 	}
 
 	private Sozials sozials() {
@@ -38,6 +43,8 @@ final class SozialsScreen extends Screen {
 
 	@Override
 	protected void init() {
+		sozials().shown(settings);
+		settings = false;
 		typing = new EditBox(font, -300, -300, 20, 20, Component.literal(""));
 		addWidget(typing);
 	}
@@ -84,13 +91,40 @@ final class SozialsScreen extends Screen {
 
 	// ---------------------------------------------------------------- Eingaben
 
-	private boolean click(double x, double y, int button) {
-		if (button == InputConstants.MOUSE_BUTTON_LEFT && sozials().view != null) sozials().view.click(x, y);
+	private boolean click(double x, double y, int button, boolean isOpenKey, boolean isTalkKey) {
+		if (sozials().view == null) return true;
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+			sozials().view.click(x, y);
+		} else if (!bind(InputConstants.Type.MOUSE.getOrCreate(button))) {
+			if (isTalkKey) talkHeld = true;
+			if (isOpenKey) client.closeScreen();
+		}
 		return true;
 	}
 
-	private boolean key(int key, int modifiers, boolean isOpenKey, boolean isTalkKey) {
+	private boolean released(boolean isTalkKey) {
+		if (isTalkKey) talkHeld = false;
+		if (sozials().view != null) sozials().view.released();
+		return true;
+	}
+
+	/** Belegt die Funktion, für die in den Einstellungen gerade eine Taste gesucht wird. Esc entfernt die Belegung. */
+	boolean bind(InputConstants.Key key) {
+		String wanted = sozials().view == null ? null : sozials().view.capturing();
+		if (wanted == null) return false;
+		boolean none = key.getType() != InputConstants.Type.MOUSE && key.getValue() == InputConstants.KEY_ESCAPE;
+		client.bind(wanted, none ? InputConstants.UNKNOWN : key);
+		sozials().view.captured();
+		return true;
+	}
+
+	private boolean key(InputConstants.Key pressed, int key, int modifiers, boolean isOpenKey, boolean isTalkKey) {
 		if (sozials().view == null) return false;
+		if (justBound) return true;
+		if (bind(pressed)) {
+			justBound = true;
+			return true;
+		}
 		if (!sozials().view.typing()) {
 			if (isTalkKey) talkHeld = true;
 			if (isOpenKey) {
@@ -122,16 +156,22 @@ final class SozialsScreen extends Screen {
 	//#if MC >= 12109
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		return click(event.x(), event.y(), event.button());
+		return click(event.x(), event.y(), event.button(), client.openKey.matchesMouse(event), client.talkKey.matchesMouse(event));
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		return released(client.talkKey.matchesMouse(event));
 	}
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		return key(event.key(), event.modifiers(), client.openKey.matches(event), client.talkKey.matches(event));
+		return key(InputConstants.getKey(event), event.key(), event.modifiers(), client.openKey.matches(event), client.talkKey.matches(event));
 	}
 
 	@Override
 	public boolean keyReleased(KeyEvent event) {
+		justBound = false;
 		if (client.talkKey.matches(event)) talkHeld = false;
 		return true;
 	}
@@ -146,16 +186,22 @@ final class SozialsScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double x, double y, int button) {
-		return click(x, y, button);
+		return click(x, y, button, client.openKey.matchesMouse(button), client.talkKey.matchesMouse(button));
+	}
+
+	@Override
+	public boolean mouseReleased(double x, double y, int button) {
+		return released(client.talkKey.matchesMouse(button));
 	}
 
 	@Override
 	public boolean keyPressed(int key, int scan, int modifiers) {
-		return key(key, modifiers, client.openKey.matches(key, scan), client.talkKey.matches(key, scan));
+		return key(InputConstants.getKey(key, scan), key, modifiers, client.openKey.matches(key, scan), client.talkKey.matches(key, scan));
 	}
 
 	@Override
 	public boolean keyReleased(int key, int scan, int modifiers) {
+		justBound = false;
 		if (client.talkKey.matches(key, scan)) talkHeld = false;
 		return true;
 	}

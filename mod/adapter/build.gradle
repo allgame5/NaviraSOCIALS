@@ -44,6 +44,8 @@ tasks.withType(JavaCompile).configureEach {
 	options.release = modern ? 25 : 21
 }
 
+jar { exclude 'com/terraformersmc/**' } // Mod Menu bringt seine Klassen selbst mit
+
 // Fertige Jar dorthin legen, wo „bundle“ sie sucht.
 def jarTask = tasks.named(modern ? 'jar' : 'remapJar')
 tasks.register('collect', Copy) {
@@ -53,7 +55,7 @@ tasks.register('collect', Copy) {
 
 // Startet das echte Spiel mit der fertigen Sammel-Jar, öffnet das Fenster und beendet es wieder.
 tasks.register('selfTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
-	mods.setFrom(fileTree(rootProject.file('dist')) { include '*.jar' }, configurations.productionRuntimeMods)
+	mods.setFrom(fileTree(rootProject.file('dist')) { include '*.jar' }, fileTree(rootProject.file('modmenu')) { include '*.jar' }, configurations.productionRuntimeMods)
 	jvmArgs.add('-Dnavirasozials.selftest=true')
 	jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true') // Testrechner haben keine Grafikkarte
 	useXVFB = false // den Bildschirm stellt der Workflow bereit
