@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "navirasozials",
+  "version": "${version}",
+  "name": "NaviraSOZIALS",
+  "description": "Freunde, Chat, Bilder und Calls direkt in Minecraft.",
+  "license": "All Rights Reserved",
+  "icon": "assets/navirasozials/icon.png",
+  "environment": "client",
+  "depends": {
+    "fabricloader": ">=0.15.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

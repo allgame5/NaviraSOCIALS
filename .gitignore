@@ -1,0 +1,10 @@
+node_modules/
+server/data/
+.env
+.gradle/
+build/
+run/
+mod/adapters/
+mod/dist/
+.idea/
+*.iml

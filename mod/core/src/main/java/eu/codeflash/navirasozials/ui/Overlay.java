@@ -1,0 +1,154 @@
+package eu.codeflash.navirasozials.ui;
+
+import eu.codeflash.navirasozials.Sozials;
+import eu.codeflash.navirasozials.core.Call;
+import eu.codeflash.navirasozials.core.Friend;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Hinweise oben rechts und die Call-Anzeige – im Spiel und über anderen Menüs. */
+public final class Overlay {
+	private static final long SHOW_MS = 5000;
+	private static final int WIDTH = 168;
+
+	private record Toast(String head, String title, String text, long at) {}
+
+	private final Sozials mod;
+	private final List<Toast> toasts = new ArrayList<>();
+	private final Hits hits = new Hits();
+
+	public Overlay(Sozials mod) {
+		this.mod = mod;
+	}
+
+	public void toast(String title, String text) {
+		add(new Toast(null, title, text, System.currentTimeMillis()));
+	}
+
+	public void toast(Friend from, String text) {
+		add(new Toast(from.id, from.name, text, System.currentTimeMillis()));
+	}
+
+	private void add(Toast t) {
+		if (toasts.size() >= 3) toasts.remove(0);
+		toasts.add(t);
+	}
+
+	public boolean click(double mx, double my) {
+		return (mod.client.call != null || !toasts.isEmpty()) && hits.click(mx - left, my);
+	}
+
+	private static final int WIDTH_ALL = WIDTH + 18;
+	private static final int HEIGHT = 190;
+	private final Surface surface = new Surface();
+	private long lastDraw;
+	private int lastHover;
+	private int left;
+
+	/** Bild für oben rechts oder null, wenn es nichts zu zeigen gibt. mx/my = -1: keine Maus (im Spiel). */
+	public Surface frame(int guiWidth, double guiScale, int mx, int my) {
+		long now = System.currentTimeMillis();
+		toasts.removeIf(t -> now - t.at > SHOW_MS);
+		Call call = mod.client.call;
+		if (call == null && toasts.isEmpty()) {
+			hits.clear();
+			return null;
+		}
+		left = guiWidth - WIDTH_ALL;
+		int x = mx < 0 ? -1 : mx - left;
+		int hover = hits.at(x, my);
+		boolean moving = toasts.stream().anyMatch(t -> now - t.at < 260 || SHOW_MS - (now - t.at) < 260);
+		if (surface.version != 0 && surface.x == left && hover == lastHover && now - lastDraw < (moving ? 25 : 150)) return surface;
+		lastDraw = now;
+		hits.clear();
+		Canvas g = surface.begin(0, 0, WIDTH_ALL, HEIGHT, guiScale);
+		int y = 6;
+		if (call != null) y = call(g, call, y, x, my);
+		toasts(g, y);
+		g.close();
+		surface.x = left;
+		lastHover = hits.at(x, my);
+		return surface;
+	}
+
+	/** In der eigenen Oberfläche: nur der neueste Hinweis, unten in der Seitenleiste. Nachrichten zeigt dort schon der Zähler. */
+	void inside(Canvas g, int x, int bottom, int w) {
+		long now = System.currentTimeMillis();
+		toasts.removeIf(t -> now - t.at > SHOW_MS || t.head != null);
+		if (toasts.isEmpty()) return;
+		Toast t = toasts.get(toasts.size() - 1);
+		List<String> lines = Ui.wrap(Ui.Type.SMALL, t.text, w - 16);
+		int h = 21 + lines.size() * 10;
+		int y = bottom - h;
+		Ui.round(g, x, y, w, h, 7, Ui.HOVER);
+		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, t.title, w - 16), x + 8, y + 11, Ui.ACCENT);
+		for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 8, y + 21 + i * 10, Ui.TEXT);
+	}
+
+	private void toasts(Canvas g, int y) {
+		long now = System.currentTimeMillis();
+		toasts.removeIf(t -> now - t.at > SHOW_MS);
+		for (Toast t : toasts) {
+			long age = now - t.at;
+			float in = Math.min(1, Math.min(age, SHOW_MS - age) / 180f);
+			int x = WIDTH_ALL - 6 - WIDTH + Math.round((1 - in) * (WIDTH + 10));
+			int left = t.head == null ? 9 : 32;
+			List<String> lines = Ui.wrap(Ui.Type.SMALL, t.text, WIDTH - left - 8);
+			if (t.head != null && lines.size() > 2) { // lange Nachrichten kürzen, Fehler nie
+				String cut = lines.get(1);
+				lines = List.of(lines.get(0), cut + "…");
+			}
+			int h = 20 + lines.size() * 10;
+			Ui.round(g, x, y, WIDTH, h, 7, Ui.PANEL);
+			if (t.head != null) Heads.draw(g, mod, t.head, x + 8, y + 8, 16);
+			Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, t.title, WIDTH - left - 8), x + left, y + 11, t.head == null ? Ui.ACCENT : Ui.TEXT);
+			for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + left, y + 21 + i * 10, Ui.MUTED);
+			y += h + 5;
+		}
+	}
+
+	private int call(Canvas g, Call c, int y, int mx, int my) {
+		Friend f = mod.client.friend(c.peer);
+		String name = f == null ? "?" : f.name;
+		boolean mouse = mx >= 0;
+		int x = WIDTH_ALL - 6 - WIDTH;
+		Ui.round(g, x, y, WIDTH, 32, 7, Ui.PANEL);
+		if (mod.voice.peerTalking()) Ui.round(g, x + 6, y + 6, 20, 20, 3, Ui.ONLINE);
+		Heads.draw(g, mod, c.peer, x + 8, y + 8, 16);
+		int buttons = !mouse ? 0 : c.state == Call.State.RINGING ? 1 : 2;
+		int room = WIDTH - 40 - buttons * 23;
+		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, name, room), x + 32, y + 11, Ui.TEXT);
+		String line = !mouse && c.state == Call.State.INCOMING
+			? mod.tr("call.press", mod.platform.keyName("open")) : status(mod, c);
+		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, line, room), x + 32, y + 21, c.state == Call.State.LIVE && !mod.muted ? Ui.ONLINE : Ui.MUTED);
+		if (mouse) {
+			int bx = x + WIDTH - 27;
+			callButtons(mod, g, hits, c, bx, y + 6, mx, my);
+		}
+		return y + 37;
+	}
+
+	/** Zeichnet die Knöpfe von rechts nach links; bx ist die Position des rechten. */
+	static void callButtons(Sozials mod, Canvas g, Hits hits, Call c, int bx, int y, int mx, int my) {
+		hits.button(g, "hangup", bx, y, 20, Ui.DANGER, Ui.TEXT, mx, my, mod.client::endCall);
+		if (c.state == Call.State.INCOMING) {
+			hits.button(g, "phone", bx - 23, y, 20, Ui.ONLINE, Ui.ON_ACCENT, mx, my, mod.client::acceptCall);
+		} else if (c.state == Call.State.LIVE) {
+			hits.button(g, mod.muted ? "mic_off" : "mic", bx - 23, y, 20, mod.muted ? Ui.ACCENT : Ui.RAISED,
+				mod.muted ? Ui.ON_ACCENT : Ui.TEXT, mx, my, mod::toggleMute);
+		}
+	}
+
+	static String status(Sozials mod, Call c) {
+		return switch (c.state) {
+			case RINGING -> mod.tr("call.ringing");
+			case INCOMING -> mod.tr("call.incoming");
+			case LIVE -> {
+				long s = (System.currentTimeMillis() - c.since) / 1000;
+				String time = String.format("%d:%02d", s / 60, s % 60);
+				yield mod.muted ? time + " · " + mod.tr("call.muted") : time;
+			}
+		};
+	}
+}

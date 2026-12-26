@@ -1,0 +1,28 @@
+plugins {
+	id 'java-library'
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	compileOnly 'com.google.code.gson:gson:2.10.1' // bringt Minecraft selbst mit
+}
+
+base { archivesName = 'navirasozials-core' }
+
+processResources {
+	def values = [version: project.version, default_server: project.default_server]
+	inputs.properties values
+	filesMatching(['fabric.mod.json', 'navirasozials-server.txt']) { expand values }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = 21
+}
+
+jar {
+	from(rootProject.file('DM-Sans-LICENSE.txt'))
+}
