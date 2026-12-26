@@ -130,6 +130,30 @@ jobs:
             mod/build/mc/*/run/crash-reports/
             mod/build/mc/*/run/logs/latest.log
 
+  # Legt die Jar und je Version ein paar Bilder in den Branch „ergebnis“, immer nur den neuesten Stand.
+  ergebnis:
+    needs: [bundle, start]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with: { name: NaviraSOZIALS, path: /tmp/jar }
+      - uses: actions/download-artifact@v7
+        with: { pattern: start-*, path: /tmp/start }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq imagemagick >/dev/null
+          git checkout -q --orphan ergebnis && git rm -rfq . 
+          mkdir -p bilder && cp /tmp/jar/*.jar .
+          for d in /tmp/start/start-*; do
+            m=${d##*/start-}
+            ls "$d"/bilder/*.png 2>/dev/null | tail -12 | xargs -r -d '\n' sh -c 'montage "$@" -tile 3x -geometry 800x500+2+2 -quality 85 "bilder/'"$m"'.jpg"' _ || true
+            grep -E 'SELFTEST|Loading Minecraft|navirasozials-mc' "$d/start.log" > "bilder/$m.txt" || true
+          done
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Ergebnis von ${GITHUB_SHA::7}"
+          git push -qf origin ergebnis
+
   release:
     needs: [bundle, start]
     if: startsWith(github.ref, 'refs/tags/v') && needs.bundle.result == 'success' && needs.start.result == 'success'
