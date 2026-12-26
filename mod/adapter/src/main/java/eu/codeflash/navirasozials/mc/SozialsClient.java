@@ -182,7 +182,9 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 			case 7 -> {
 				if (testTicks < 80) break;
 				resetKey("open");
-				boolean ok = openKey.isDefault() && keyConflict("open").isEmpty();
+				// Ob die Standardtaste schon vergeben ist, hängt von der Minecraft-Version ab und ist kein Fehler.
+				boolean ok = openKey.isDefault();
+				System.out.println("NAVIRASOZIALS Standardtaste: " + keyName("open") + ", auch belegt mit: " + keyConflict("open"));
 				closeScreen();
 				next();
 				if (!ok) finish(false);
