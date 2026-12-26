@@ -105,7 +105,16 @@ jobs:
         with: { gradle-version: '${{ env.GRADLE_VERSION }}' }
       - uses: actions/download-artifact@v7
         with: { name: NaviraSOZIALS, path: mod/dist }
-      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 imagemagick
+      # Die Paketserver hängen manchmal. Dann lieber abbrechen und neu versuchen.
+      - name: Testprogramme installieren
+        run: |
+          for i in 1 2 3 4; do
+            sudo timeout -k 5 60 apt-get -o Acquire::http::Timeout=15 update &&
+              sudo timeout -k 5 150 apt-get install -y xvfb libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 imagemagick && exit 0
+            sudo dpkg --configure -a || true
+            sleep 5
+          done
+          exit 1
       # Das echte Mod Menu samt Zubehör, damit auch der Weg über dessen Zahnrad geprüft wird.
       - name: Mod Menu holen
         env:
