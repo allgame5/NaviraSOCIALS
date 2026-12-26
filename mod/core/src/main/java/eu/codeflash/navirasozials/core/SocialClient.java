@@ -689,7 +689,14 @@ public final class SocialClient {
 				text.setLength(0);
 				try {
 					JsonObject o = JsonParser.parseString(s).getAsJsonObject();
-					main.execute(() -> handle(this, o));
+					main.execute(() -> {
+						try {
+							handle(this, o);
+						} catch (RuntimeException e) {
+							// Eine fehlerhafte Nachricht darf nie das Spiel abstürzen lassen.
+							System.err.println("[NaviraSOZIALS] Nachricht vom Server übersprungen: " + e);
+						}
+					});
 				} catch (RuntimeException ignored) {
 					// Unlesbare Nachricht: überspringen
 				}

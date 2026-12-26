@@ -23,6 +23,20 @@ public final class Surface {
 	private double scale;
 	private int[] backdrop;
 	private String backdropKey = "";
+	private int[] shown;
+	private int shownWidth;
+	private long shownVersion;
+
+	/** Sieht das neue Bild genauso aus wie das letzte, bleibt die Version stehen und nichts wird neu hochgeladen. */
+	void settle() {
+		if (pixelWidth == shownWidth && java.util.Arrays.equals(shown, pixels)) {
+			version = shownVersion;
+			return;
+		}
+		shown = pixels.clone();
+		shownWidth = pixelWidth;
+		shownVersion = version;
+	}
 
 	/** Wie begin, aber mit einem Hintergrund, der nur neu gezeichnet wird, wenn sich key ändert. */
 	Canvas begin(int x, int y, int width, int height, double guiScale, String key, Consumer<Canvas> background) {

@@ -20,6 +20,7 @@ final class ImageCache {
 		/** Verkleinert für den Chat. */
 		BufferedImage thumb;
 		boolean failed;
+		private long failedAt;
 		byte[] data;
 
 		boolean ready() {
@@ -31,7 +32,8 @@ final class ImageCache {
 
 	Entry get(Sozials mod, String id, String key) {
 		Entry e = cache.get(id);
-		if (e != null) return e;
+		// Fehlgeschlagene Bilder, etwa nach einem Verbindungsabriss, später noch einmal versuchen.
+		if (e != null && !(e.failed && System.currentTimeMillis() - e.failedAt > 10_000)) return e;
 		Entry fresh = new Entry();
 		cache.put(id, fresh);
 		Iterator<Entry> it = cache.values().iterator();
@@ -60,8 +62,10 @@ final class ImageCache {
 				throw new UncheckedIOException(ex);
 			}
 		}).whenCompleteAsync((img, error) -> {
-			if (error != null) e.failed = true;
-			else e.thumb = img;
+			if (error != null) {
+				e.failed = true;
+				e.failedAt = System.currentTimeMillis();
+			} else e.thumb = img;
 			if (mod.view != null) mod.view.invalidate();
 		}, mod.platform::execute);
 	}

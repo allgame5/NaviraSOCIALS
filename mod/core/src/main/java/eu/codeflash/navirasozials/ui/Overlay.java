@@ -67,6 +67,7 @@ public final class Overlay {
 		if (call != null) y = call(g, call, y, x, my);
 		toasts(g, y);
 		g.close();
+		surface.settle();
 		surface.x = left;
 		lastHover = hits.at(x, my);
 		return surface;

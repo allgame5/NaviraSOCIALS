@@ -241,6 +241,7 @@ public final class SocialView {
 		draw(g, mx, my);
 		g.close();
 		if (in < 1) fadeIn(1 - (1 - in) * (1 - in));
+		surface.settle();
 		lastHover = hits.at(mx, my);
 		return surface;
 	}
@@ -297,12 +298,36 @@ public final class SocialView {
 			}
 		}
 		int from = px + RAIL + (page == Page.FRIENDS ? 0 : COLUMN);
-		mod.overlay.inside(g, (from + px + pw - 4) / 2, py + (page == Page.CHATS ? HEAD + 8 : 10), 210);
+		int top = py + (page == Page.CHATS ? HEAD + 8 : 10);
+		Call call = net.call;
+		if (call != null && !(page == Page.CHATS && call.peer.equals(selected) && net.friend(selected) != null)) {
+			callBar(g, call, (from + px + pw - 4) / 2, top);
+			top += 36;
+		}
+		mod.overlay.inside(g, (from + px + pw - 4) / 2, top, 210);
 		if (modal) hits.begin(mx, my);
 		if (page == Page.SETTINGS) settingsPage.popup(g);
 		if (code && f != null) code(g, f);
 		if (menu && f != null) menu(g, f);
 		if (fullscreen != null) fullscreen(g);
+	}
+
+	/** Läuft ein Call, dessen Chat gerade nicht offen ist, bleibt er trotzdem bedienbar. */
+	private void callBar(Canvas g, Call c, int cx, int y) {
+		Friend f = net.friend(c.peer);
+		String name = f == null ? "?" : f.name;
+		int w = 180;
+		int x = cx - w / 2;
+		g.shadow(x, y, w, 32, 12, 8, 30);
+		Ui.round(g, x, y, w, 32, 12, Ui.CARD_HOVER);
+		g.border(x, y, w, 32, 12, Ui.alpha(Ui.ACCENT, 0x90));
+		hits.add(x, y, w, 32, () -> select(c.peer));
+		Heads.draw(g, mod, c.peer, x + 8, y + 8, 16);
+		int room = w - 40 - (c.state == Call.State.RINGING ? 1 : 2) * 23;
+		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, name, room), x + 32, y + 11, Ui.TEXT);
+		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, Overlay.status(mod, c), room), x + 32, y + 21.5f,
+			c.state == Call.State.LIVE && !mod.muted ? Ui.ONLINE : Ui.MUTED);
+		Overlay.callButtons(mod, g, hits, c, x + w - 27, y + 6);
 	}
 
 	// ---------------------------------------------------------------- Leiste

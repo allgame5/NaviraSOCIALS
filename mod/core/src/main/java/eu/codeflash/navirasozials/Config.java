@@ -40,6 +40,13 @@ public final class Config {
 				Config c = GSON.fromJson(Files.readString(file), Config.class);
 				if (c != null) {
 					c.volume = Math.max(0, Math.min(200, c.volume));
+					// Von Hand auf null gesetzte Werte dürfen nicht zum Absturz führen.
+					Config standard = new Config();
+					if (c.server == null) c.server = standard.server;
+					if (c.accent == null) c.accent = standard.accent;
+					if (c.windowSize == null) c.windowSize = standard.windowSize;
+					if (c.microphone == null) c.microphone = standard.microphone;
+					if (c.speaker == null) c.speaker = standard.speaker;
 					return c;
 				}
 			} catch (IOException | RuntimeException e) {
