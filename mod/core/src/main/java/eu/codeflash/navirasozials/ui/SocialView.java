@@ -283,9 +283,7 @@ public final class SocialView {
 
 	private void rail(Canvas g) {
 		int x = px + 8;
-		Ui.accent(g, x, py + 10, 24, 24, 9);
-		Ui.icon(g, "chat", x + 5, py + 15, 14, Ui.ON_ACCENT);
-		int y = py + 46;
+		int y = py + 10;
 		railItem(g, "chat", tr("page.chats"), x, y, Page.CHATS, net.unreadTotal());
 		railItem(g, "users", tr("page.friends"), x, y + 30, Page.FRIENDS, net.incoming.size());
 		railItem(g, "settings", tr("page.settings"), x, py + ph - 34, Page.SETTINGS, 0);

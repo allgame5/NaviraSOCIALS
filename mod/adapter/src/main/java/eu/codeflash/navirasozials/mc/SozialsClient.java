@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 //#endif
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
@@ -53,7 +54,9 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	private static final String CATEGORY = "key.categories.navirasozials";
 	//#endif
 	KeyMapping openKey;
-	private KeyMapping muteKey;
+	KeyMapping muteKey;
+	/** Im Menü gedrückt; geöffnet wird erst im nächsten Tick, sonst landet der Buchstabe im Textfeld. */
+	private boolean openRequested;
 	KeyMapping talkKey;
 	private int testTicks;
 	private int testStep;
@@ -96,6 +99,12 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 				//#else
 				Screens.getButtons(screen).add(button);
 				//#endif
+				// Minecraft zählt Tasten nur in der Welt; im Haupt- und Pausenmenü hören wir selbst hin.
+				//#if MC >= 12109
+				ScreenKeyboardEvents.afterKeyPress(screen).register((s, event) -> openRequested |= openKey.matches(event));
+				//#else
+				ScreenKeyboardEvents.afterKeyPress(screen).register((s, key, scan, mods) -> openRequested |= openKey.matches(key, scan));
+				//#endif
 			}
 			//#if MC >= 260400
 			ScreenEvents.afterExtract(screen).register((s, g) -> overlay(g, g.mouseX(), g.mouseY()));
@@ -128,6 +137,10 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	private void tick() {
 		if (sozials == null) return;
 		while (openKey.consumeClick()) open();
+		if (openRequested) {
+			openRequested = false;
+			open();
+		}
 		while (muteKey.consumeClick()) sozials.toggleMute();
 		sozials.tick(screen() instanceof SozialsScreen s ? s.talkHeld : talkKey.isDown());
 		if (SELF_TEST) selfTest();

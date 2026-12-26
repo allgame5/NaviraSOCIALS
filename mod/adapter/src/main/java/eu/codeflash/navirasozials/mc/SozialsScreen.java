@@ -118,7 +118,7 @@ final class SozialsScreen extends Screen {
 		return true;
 	}
 
-	private boolean key(InputConstants.Key pressed, int key, int modifiers, boolean isOpenKey, boolean isTalkKey) {
+	private boolean key(InputConstants.Key pressed, int key, int modifiers, boolean isOpenKey, boolean isTalkKey, boolean isMuteKey) {
 		if (sozials().view == null) return false;
 		if (justBound) return true;
 		if (bind(pressed)) {
@@ -127,6 +127,7 @@ final class SozialsScreen extends Screen {
 		}
 		if (!sozials().view.typing()) {
 			if (isTalkKey) talkHeld = true;
+			if (isMuteKey) sozials().toggleMute();
 			if (isOpenKey) {
 				client.closeScreen();
 				return true;
@@ -166,7 +167,7 @@ final class SozialsScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		return key(InputConstants.getKey(event), event.key(), event.modifiers(), client.openKey.matches(event), client.talkKey.matches(event));
+		return key(InputConstants.getKey(event), event.key(), event.modifiers(), client.openKey.matches(event), client.talkKey.matches(event), client.muteKey.matches(event));
 	}
 
 	@Override
@@ -196,7 +197,7 @@ final class SozialsScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int key, int scan, int modifiers) {
-		return key(InputConstants.getKey(key, scan), key, modifiers, client.openKey.matches(key, scan), client.talkKey.matches(key, scan));
+		return key(InputConstants.getKey(key, scan), key, modifiers, client.openKey.matches(key, scan), client.talkKey.matches(key, scan), client.muteKey.matches(key, scan));
 	}
 
 	@Override
