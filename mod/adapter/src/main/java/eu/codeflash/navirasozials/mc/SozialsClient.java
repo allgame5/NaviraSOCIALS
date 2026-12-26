@@ -54,6 +54,8 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	private KeyMapping muteKey;
 	KeyMapping talkKey;
 	private int testTicks;
+	private int testStep;
+	private int overlayDrawn;
 
 	@Override
 	public void onInitializeClient() {
@@ -126,20 +128,45 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 
 	/** Nur für den automatischen Test: Fenster öffnen, bedienen, schließen und das Spiel beenden. */
 	private void selfTest() {
-		if (screen() == null && testTicks == 0) return;
 		testTicks++;
-		if (testTicks == 40) sozials.overlay.toast("Test", "Hinweis");
-		if (testTicks == 60) open();
-		if (testTicks == 100 && screen() instanceof SozialsScreen) {
-			sozials.view.click(mc.getWindow().getGuiScaledWidth() / 2.0, 20);
-			sozials.view.typed("ä😀");
+		SozialsScreen s = screen() instanceof SozialsScreen x ? x : null;
+		switch (testStep) {
+			case 0 -> { // Das Hauptmenü muss wirklich zu sehen sein, nicht nur der Ladebildschirm.
+				if (screen() == null || overlayDrawn < 5) {
+					if (testTicks % 100 == 0) sozials.overlay.toast("Test", "Hinweis über dem Hauptmenü");
+					if (testTicks == 1) sozials.overlay.toast("Test", "Hinweis über dem Hauptmenü");
+					break;
+				}
+				open();
+				next();
+			}
+			case 1 -> {
+				if (s == null || s.drawn < 5) break;
+				sozials.view.click(mc.getWindow().getGuiScaledWidth() / 2.0, 20);
+				sozials.view.typed("ä😀");
+				next();
+			}
+			case 2 -> {
+				if (testTicks < 160 || s == null || s.drawn < 20) break;
+				closeScreen();
+				next();
+			}
+			case 3 -> finish(s == null);
+			default -> { }
 		}
-		if (testTicks == 120) {
-			boolean ok = screen() instanceof SozialsScreen s && s.drawn > 5;
-			closeScreen();
-			System.out.println(ok && !(screen() instanceof SozialsScreen) ? "NAVIRASOZIALS_SELFTEST_OK" : "NAVIRASOZIALS_SELFTEST_FAILED");
-		}
-		if (testTicks == 130) mc.stop();
+		if (testTicks > 2400) finish(false);
+	}
+
+	private void next() {
+		testStep++;
+		testTicks = 0;
+	}
+
+	private void finish(boolean ok) {
+		System.out.println(ok ? "NAVIRASOZIALS_SELFTEST_OK" : "NAVIRASOZIALS_SELFTEST_FAILED bei Schritt " + testStep + ", " + screen());
+		testStep = 9;
+		testTicks = -100000;
+		mc.stop();
 	}
 
 	Sozials sozials() {
@@ -163,7 +190,9 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	//#endif
 		if (sozials == null) return;
 		Surface s = sozials.overlay.frame(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScale(), mx, my);
-		if (s != null) overlay.draw(g, s);
+		if (s == null) return;
+		overlay.draw(g, s);
+		overlayDrawn++;
 	}
 
 	// ---------------------------------------------------------------- Platform

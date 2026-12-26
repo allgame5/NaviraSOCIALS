@@ -55,6 +55,7 @@ tasks.register('collect', Copy) {
 tasks.register('selfTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	mods.setFrom(fileTree(rootProject.file('dist')) { include '*.jar' }, configurations.productionRuntimeMods)
 	jvmArgs.add('-Dnavirasozials.selftest=true')
-	if (target.id >= 260400) programArgs.addAll('--graphicsBackend', 'opengl') // Testrechner haben keine Grafikkarte
+	jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true') // Testrechner haben keine Grafikkarte
+	useXVFB = false // den Bildschirm stellt der Workflow bereit
 	javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(modern ? 25 : 21) }
 }

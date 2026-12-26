@@ -105,19 +105,28 @@ jobs:
         with: { gradle-version: '${{ env.GRADLE_VERSION }}' }
       - uses: actions/download-artifact@v7
         with: { name: NaviraSOZIALS, path: mod/dist }
-      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 imagemagick
       - name: Spiel starten
+        env:
+          DISPLAY: ':99'
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -o pipefail
-          timeout 900 gradle -Pmc=${{ matrix.mc }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64 \
+          Xvfb :99 -screen 0 1280x800x24 +extension GLX +render -noreset &
+          mkdir -p bilder
+          (while sleep 2; do import -display :99 -window root "bilder/$(date +%H%M%S).png" 2>/dev/null; done) &
+          timeout -k 20 600 gradle -Pmc=${{ matrix.mc }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64 \
             :mc-${{ matrix.mc }}:selfTest 2>&1 | tee start.log || true
+          # Nur die letzten Bilder behalten, davor ist es der Ladebildschirm.
+          ls bilder/*.png | head -n -15 | xargs -r rm
           grep -q NAVIRASOZIALS_SELFTEST_OK start.log
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: fehler-${{ matrix.mc }}
+          name: start-${{ matrix.mc }}
           path: |
             mod/start.log
+            mod/bilder/
             mod/build/mc/*/run/crash-reports/
             mod/build/mc/*/run/logs/latest.log
 
