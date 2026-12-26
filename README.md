@@ -44,7 +44,7 @@ Die Jar und die [Fabric API](https://modrinth.com/mod/fabric-api) für die eigen
 
 | Taste | Funktion |
 |---|---|
-| O | Sozials öffnen, bei einem Anruf zum Annehmen |
+| O (ab Minecraft 26.2: K) | Sozials öffnen, bei einem Anruf zum Annehmen |
 | N | Im Call stummschalten |
 | B | Push-to-Talk (in den Einstellungen einschalten) |
 

@@ -62,7 +62,11 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	@Override
 	public void onInitializeClient() {
 		instance = this;
+		//#if MC >= 260200
+		openKey = key("open", InputConstants.KEY_K); // auf O liegt hier die Freundesliste von Minecraft
+		//#else
 		openKey = key("open", InputConstants.KEY_O);
+		//#endif
 		muteKey = key("mute", InputConstants.KEY_N);
 		talkKey = key("talk", InputConstants.KEY_B);
 
@@ -182,8 +186,8 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 			case 7 -> {
 				if (testTicks < 80) break;
 				resetKey("open");
-				// Ob die Standardtaste schon vergeben ist, hängt von der Minecraft-Version ab und ist kein Fehler.
 				boolean ok = openKey.isDefault();
+				for (String key : new String[] {"open", "mute", "talk"}) ok &= keyConflict(key).isEmpty();
 				System.out.println("NAVIRASOZIALS Standardtaste: " + keyName("open") + ", auch belegt mit: " + keyConflict("open"));
 				closeScreen();
 				next();
