@@ -43,7 +43,7 @@ final class TextInput {
 		this.h = h;
 		if (!bare) {
 			Ui.round(g, x, y, w, h, h / 2, Ui.FIELD);
-			g.border(x, y, w, h, h / 2, focused ? Ui.alpha(Ui.ACCENT, 0xD0) : Ui.LINE);
+			g.border(x, y, w, h, h / 2, focused ? Ui.alpha(Ui.ACCENT, 0x70) : 0);
 		}
 		int cy = y + h / 2;
 		int inner = w - 18;

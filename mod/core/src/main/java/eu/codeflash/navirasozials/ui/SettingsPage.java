@@ -132,7 +132,7 @@ final class SettingsPage {
 			change.run();
 			config.save();
 		});
-		return y + h + 6;
+		return y + h + 4;
 	}
 
 	private int general(Canvas g, int x, int y, int w) {

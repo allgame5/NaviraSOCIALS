@@ -161,10 +161,9 @@ public final class Ui {
 		g.gradient(x, y, w, h, r, ACCENT, ACCENT_2, true);
 	}
 
-	/** Flache Karte mit einem Hauch Licht am Rand. */
+	/** Flache Karte ohne Rand. */
 	static void card(Canvas g, int x, int y, int w, int h, int color) {
 		round(g, x, y, w, h, 10, color);
-		g.border(x, y, w, h, 10, 0x0CFFFFFF);
 	}
 
 	/** Kleine Zahl im Akzent-Verlauf; x ist die rechte Kante. */

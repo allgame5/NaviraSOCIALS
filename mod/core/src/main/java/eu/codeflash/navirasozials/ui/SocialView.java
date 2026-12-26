@@ -209,7 +209,7 @@ public final class SocialView {
 		int x = Math.max(0, px - SHADOW);
 		int y = Math.max(0, py - SHADOW);
 		boolean column = page != Page.FRIENDS;
-		String key = pw + " " + ph + " " + page;
+		String key = pw + " " + ph + " " + page + " " + Ui.ACCENT;
 		Canvas g = whole ? surface.begin(0, 0, width, height, guiScale, key, c -> backdrop(c, column))
 			: surface.begin(x, y, Math.min(width, px + pw + SHADOW) - x, Math.min(height, py + ph + SHADOW) - y, guiScale, key, c -> backdrop(c, column));
 		draw(g, mx, my);
@@ -239,6 +239,8 @@ public final class SocialView {
 			x += COLUMN;
 		}
 		g.round(x, py + 4, px + pw - 4 - x, ph - 8, 13, Ui.CONTENT);
+		// Zarter Schein in der Akzentfarbe von oben.
+		g.gradient(x, py + 4, px + pw - 4 - x, 90, 13, Ui.alpha(Ui.ACCENT, 0x1C), Ui.alpha(Ui.ACCENT, 0), false);
 	}
 
 	private void draw(Canvas g, int mx, int my) {
@@ -268,7 +270,8 @@ public final class SocialView {
 				else empty(g);
 			}
 		}
-		mod.overlay.inside(g, px + RAIL + 6, py + ph - (page == Page.CHATS ? 11 + ME : 9), COLUMN - 16);
+		int from = px + RAIL + (page == Page.FRIENDS ? 0 : COLUMN);
+		mod.overlay.inside(g, (from + px + pw - 4) / 2, py + (page == Page.CHATS ? HEAD + 8 : 10), 210);
 		if (modal) hits.begin(mx, my);
 		if (page == Page.SETTINGS) settingsPage.popup(g);
 		if (code && f != null) code(g, f);
@@ -370,7 +373,10 @@ public final class SocialView {
 	private void chatRow(Canvas g, Friend f, int x, int y, int w) {
 		boolean active = isShowing(f.id);
 		boolean hover = hits.hover(x, y, w, 33);
-		if (active) Ui.round(g, x, y, w, 33, 11, Ui.alpha(Ui.ACCENT, 0x2A));
+		if (active) {
+			Ui.round(g, x, y, w, 33, 11, Ui.alpha(Ui.ACCENT, 0x2A));
+			Ui.accent(g, x, y + 9, 3, 15, 2);
+		}
 		else if (hover) Ui.round(g, x, y, w, 33, 11, Ui.CARD);
 		preview(f);
 		Heads.withDot(g, mod, f.id, x + 6, y + 6, 21, f.online, active ? Ui.mix(Ui.PANEL, Ui.ACCENT, 0.17) : hover ? Ui.CARD : Ui.PANEL);
@@ -516,7 +522,7 @@ public final class SocialView {
 			keyWarning(g, f, x + 10, bottom + 3, w - 20);
 		}
 		Ui.round(g, x + 10, iy, w - 24, 26, 13, Ui.CARD);
-		g.border(x + 10, iy, w - 24, 26, 13, focused == write ? Ui.alpha(Ui.ACCENT, 0xD0) : Ui.LINE);
+		g.border(x + 10, iy, w - 24, 26, 13, focused == write ? Ui.alpha(Ui.ACCENT, 0x70) : 0);
 		hits.button(g, "image", x + 13, iy + 3, 20, Ui.NONE, Ui.MUTED, this::pickImage);
 		hits.button(g, "camera", x + 34, iy + 3, 20, Ui.NONE, Ui.MUTED, this::latestScreenshot);
 		write.render(g, x + 53, iy + 3, w - 53 - 38, 20, true);
@@ -556,7 +562,6 @@ public final class SocialView {
 		int room = bx - 6 - (x + 41);
 		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, f.name, room), x + 41, py + 15, Ui.TEXT);
 		Ui.text(g, Ui.Type.SMALL, Ui.fit(Ui.Type.SMALL, status(f), room), x + 41, py + 26, f.online ? Ui.ONLINE : Ui.MUTED);
-		g.fill(x + 10, py + HEAD, x + w - 14, py + HEAD + 1, Ui.LINE);
 	}
 
 	private static LocalDate day(ChatMessage m) {

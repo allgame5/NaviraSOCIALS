@@ -72,19 +72,22 @@ public final class Overlay {
 		return surface;
 	}
 
-	/** In der eigenen Oberfläche: nur der neueste Hinweis, unten in der Seitenleiste. Nachrichten zeigt dort schon der Zähler. */
-	void inside(Canvas g, int x, int bottom, int w) {
+	/** In der eigenen Oberfläche: nur der neueste Hinweis, als kleine Kapsel oben in der Mitte. Nachrichten zeigt schon der Zähler. */
+	void inside(Canvas g, int cx, int top, int max) {
 		long now = System.currentTimeMillis();
 		toasts.removeIf(t -> now - t.at > SHOW_MS || t.head != null);
 		if (toasts.isEmpty()) return;
 		Toast t = toasts.get(toasts.size() - 1);
-		List<String> lines = Ui.wrap(Ui.Type.SMALL, t.text, w - 16);
-		int h = 21 + lines.size() * 10;
-		int y = bottom - h;
-		g.shadow(x, y, w, h, 9, 6, 26);
-		Ui.card(g, x, y, w, h, Ui.CARD_HOVER);
-		Ui.text(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, t.title, w - 16), x + 8, y + 11, Ui.ACCENT);
-		for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 8, y + 21 + i * 10, Ui.TEXT);
+		List<String> lines = Ui.wrap(Ui.Type.SMALL, t.text, max - 30);
+		int w = 0;
+		for (String l : lines) w = Math.max(w, Ui.width(Ui.Type.SMALL, l));
+		w += 30;
+		int h = 10 + lines.size() * 10;
+		int x = cx - w / 2;
+		g.shadow(x, top, w, h, 10, 7, 30);
+		Ui.round(g, x, top, w, h, 10, Ui.CARD_HOVER);
+		g.dot(x + 10, top + 7.5, 5, Ui.ACCENT);
+		for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 21, top + 10 + i * 10, Ui.TEXT);
 	}
 
 	private void toasts(Canvas g, int y) {

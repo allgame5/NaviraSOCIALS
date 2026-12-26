@@ -87,11 +87,11 @@ final class FriendsPage {
 		Heads.withDot(g, v.mod, f.id, x + 8, y + 7, 24, f.online, back);
 		int bx = x + w - 28;
 		if (f.online && v.net.call == null) {
-			v.hits.button(g, "phone", bx, y + 9, 20, Ui.NONE, Ui.ACCENT, () -> {
+			v.hits.button(g, "phone", bx, y + 9, 20, Ui.alpha(Ui.ACCENT, 0x30), Ui.mix(Ui.ACCENT, 0xFFFFFFFF, 0.4), () -> {
 				v.select(f.id);
 				v.net.startCall(f.id);
 			});
-			bx -= 22;
+			bx -= 24;
 		}
 		if (f.online && !f.server.isEmpty()) {
 			v.hits.button(g, "join", bx, y + 9, 20, Ui.NONE, Ui.SOFT, () -> v.mod.platform.join(f.server));
