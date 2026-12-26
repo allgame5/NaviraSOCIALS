@@ -23,7 +23,7 @@ dependencies {
 }
 
 // Wertet die Zeilen //#if, //#elif, //#else und //#endif aus.
-def preprocess = tasks.register('preprocess', eu.codeflash.build.Preprocess) {
+def preprocess = tasks.register('preprocess', eu.codeflash.tools.Preprocess) {
 	source = rootProject.layout.projectDirectory.dir('adapter/src/main/java')
 	output = layout.buildDirectory.dir('generated/adapter')
 	minecraft = target.id
