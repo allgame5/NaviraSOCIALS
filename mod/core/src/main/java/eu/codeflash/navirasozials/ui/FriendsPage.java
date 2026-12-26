@@ -53,7 +53,7 @@ final class FriendsPage {
 		if (!v.net.outgoing.isEmpty()) {
 			y = section(g, v.tr("list.sent"), "" + v.net.outgoing.size(), x, y);
 			for (Friend f : v.net.outgoing) {
-				Ui.card(g, x, y, w, 28, 0x602C2536);
+				Ui.round(g, x, y, w, 28, 10, 0x80 << 24 | Ui.CARD & 0xFFFFFF);
 				Heads.draw(g, v.mod, f.id, x + 8, y + 6, 16);
 				Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, f.name, w - 70), x + 32, y + 14, Ui.SOFT);
 				v.hits.button(g, "close", x + w - 25, y + 5, 18, Ui.NONE, Ui.MUTED, () -> v.net.remove(f.id));

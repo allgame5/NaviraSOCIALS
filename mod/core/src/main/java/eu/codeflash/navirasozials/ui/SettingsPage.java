@@ -71,8 +71,8 @@ final class SettingsPage {
 		int y = v.py + 38;
 		for (String[] c : CATEGORIES) {
 			boolean active = c[0].equals(category);
-			if (active) Ui.card(g, x - 4, y, w + 8, 25, Ui.CARD_HOVER);
-			else if (v.hits.hover(x - 4, y, w + 8, 25)) Ui.round(g, x - 4, y, w + 8, 25, 9, Ui.CARD);
+			if (active) Ui.round(g, x - 4, y, w + 8, 25, 11, Ui.alpha(Ui.ACCENT, 0x2A));
+			else if (v.hits.hover(x - 4, y, w + 8, 25)) Ui.round(g, x - 4, y, w + 8, 25, 11, Ui.CARD);
 			Ui.icon(g, c[1], x + 4, y + 6, 13, active ? Ui.ACCENT : Ui.MUTED);
 			Ui.text(g, active ? Ui.Type.BOLD : Ui.Type.REGULAR, Ui.fit(Ui.Type.BOLD, v.tr("settings.cat." + c[0]), w - 26), x + 24, y + 12.5f, active ? Ui.TEXT : Ui.SOFT);
 			v.hits.add(x - 4, y, w + 8, 25, () -> {
@@ -86,7 +86,7 @@ final class SettingsPage {
 		int left = v.px + SocialView.RAIL + SocialView.COLUMN;
 		int right = v.px + v.pw;
 		int cx = left + 14;
-		int cw = right - left - 28;
+		int cw = right - left - 30;
 		Ui.text(g, Ui.Type.TITLE, v.tr("settings.cat." + category), cx, v.py + 20, Ui.TEXT);
 		int top = v.py + 34;
 		int bottom = v.py + v.ph - 6;
@@ -138,7 +138,27 @@ final class SettingsPage {
 	private int general(Canvas g, int x, int y, int w) {
 		y = toggle(g, "notify", config.notifications, x, y, w, () -> config.notifications ^= true);
 		y = toggle(g, "sounds", config.sounds, x, y, w, () -> config.sounds ^= true);
-		return toggle(g, "share", config.shareServer, x, y, w, () -> config.shareServer ^= true);
+		y = toggle(g, "share", config.shareServer, x, y, w, () -> config.shareServer ^= true);
+		return colors(g, x, y, w);
+	}
+
+	/** Akzentfarbe als Reihe runder Farbfelder. */
+	private int colors(Canvas g, int x, int y, int w) {
+		int h = row(g, "color", x, y, w, Ui.THEMES.length * 19);
+		int bx = x + w - 6 - Ui.THEMES.length * 19;
+		int by = y + h / 2 - 8;
+		for (String t : Ui.THEMES) {
+			boolean on = t.equals(config.accent);
+			if (on) g.dot(bx, by, 16, 0xFFFFFFFF);
+			g.dot(bx + 1.5, by + 1.5, 13, Ui.CARD);
+			g.dot(bx + 3, by + 3, 10, Ui.themeColor(t));
+			v.hits.add(bx, by, 16, 16, () -> {
+				config.accent = t;
+				config.save();
+			});
+			bx += 19;
+		}
+		return y + h + 6;
 	}
 
 	// ---------------------------------------------------------------- Sprache und Ton
@@ -311,7 +331,7 @@ final class SettingsPage {
 		int h = Math.min(choices.size() * ITEM + 8, Math.min(148, v.ph - 20));
 		int y = Math.min(popY, bottom - h);
 		g.shadow(popX, y, popW, h, 9, 8, 24);
-		Ui.card(g, popX, y, popW, h, 0xFF2E2639);
+		Ui.card(g, popX, y, popW, h, Ui.CARD);
 		g.enableScissor(popX, y + 3, popX + popW, y + h - 3);
 		v.hits.clip(popX, y + 3, popX + popW, y + h - 3);
 		int iy = y + 4 - popScroll.pos;

@@ -42,22 +42,22 @@ final class TextInput {
 		this.w = w;
 		this.h = h;
 		if (!bare) {
-			Ui.round(g, x, y, w, h, 7, Ui.FIELD);
-			g.border(x, y, w, h, 7, focused ? 0xB0FF9560 : Ui.LINE);
+			Ui.round(g, x, y, w, h, h / 2, Ui.FIELD);
+			g.border(x, y, w, h, h / 2, focused ? Ui.alpha(Ui.ACCENT, 0xD0) : Ui.LINE);
 		}
 		int cy = y + h / 2;
-		int inner = w - 14;
+		int inner = w - 18;
 		if (value.isEmpty() && !focused) {
-			Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, hint.get(), inner), x + 7, cy, Ui.MUTED);
+			Ui.text(g, Ui.Type.REGULAR, Ui.fit(Ui.Type.REGULAR, hint.get(), inner), x + 9, cy, Ui.MUTED);
 			return;
 		}
 		// Bei langem Text so verschieben, dass die Schreibmarke sichtbar bleibt.
 		int caret = Ui.width(Ui.Type.REGULAR, value.substring(0, cursor));
 		int shift = Math.max(0, caret - inner);
 		g.enableScissor(x + 5, y, x + w - 5, y + h);
-		if (allSelected) g.fill(x + 6 - shift, cy - 6, x + 8 + Ui.width(Ui.Type.REGULAR, value) - shift, cy + 6, 0x80FF8A5C);
-		Ui.text(g, Ui.Type.REGULAR, value, x + 7 - shift, cy, Ui.TEXT);
-		if (focused && System.currentTimeMillis() / 500 % 2 == 0) g.fill(x + 7 + caret - shift, cy - 5, x + 8 + caret - shift, cy + 5, Ui.ACCENT);
+		if (allSelected) g.fill(x + 6 - shift, cy - 6, x + 8 + Ui.width(Ui.Type.REGULAR, value) - shift, cy + 6, Ui.alpha(Ui.ACCENT, 0x80));
+		Ui.text(g, Ui.Type.REGULAR, value, x + 9 - shift, cy, Ui.TEXT);
+		if (focused && System.currentTimeMillis() / 500 % 2 == 0) g.fill(x + 9 + caret - shift, cy - 5, x + 8 + caret - shift, cy + 5, Ui.ACCENT);
 		g.disableScissor();
 	}
 

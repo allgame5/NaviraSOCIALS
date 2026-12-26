@@ -110,9 +110,9 @@ public final class Overlay {
 	}
 
 	private static void panel(Canvas g, int x, int y, int w, int h) {
-		g.shadow(x, y, w, h, 10, 6, 22);
-		g.gradient(x, y, w, h, 10, 0xF2261F30, 0xF2191520, false);
-		g.border(x, y, w, h, 10, Ui.LINE);
+		g.shadow(x, y, w, h, 12, 6, 22);
+		g.gradient(x, y, w, h, 12, 0xF51B1E27, 0xF513151B, false);
+		g.border(x, y, w, h, 12, 0x1CFFFFFF);
 	}
 
 	private int call(Canvas g, Call c, int y, int mx, int my) {

@@ -78,6 +78,8 @@ Trag dann in den Einstellungen der Mod `localhost:8080` als Serveradresse ein. F
 - **Emojis und andere Schriften:** kommen aus der Schrift deines Systems und sind einfarbig.
 - **Sicherung:** Alles liegt im Docker-Volume `data`.
 
+Die Akzentfarbe änderst du unter *Einstellungen → Allgemein*.
+
 Die Schrift DM Sans steht unter der SIL Open Font License (`mod/DM-Sans-LICENSE.txt`).
 
 ## Aufbau der Mod

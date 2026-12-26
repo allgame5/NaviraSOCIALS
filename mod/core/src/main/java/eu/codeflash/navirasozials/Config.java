@@ -19,6 +19,8 @@ public final class Config {
 	public boolean notifications = true;
 	/** Töne für Nachrichten, Anfragen und Klingeln. */
 	public boolean sounds = true;
+	/** Akzentfarbe: violet, blue, pink, coral, green. */
+	public String accent = "violet";
 	public boolean pushToTalk = false;
 	public String microphone = "";
 	public String speaker = "";

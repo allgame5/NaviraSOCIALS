@@ -162,5 +162,9 @@
   "navirasozials.settings.disconnected": "Not connected",
   "navirasozials.settings.disconnected.text": "Still trying",
   "navirasozials.settings.server.text": "Only change this if you use another server",
-  "navirasozials.settings.blocked.none": "You have not blocked anyone."
+  "navirasozials.settings.blocked.none": "You have not blocked anyone.",
+  "navirasozials.me.online": "Online",
+  "navirasozials.me.offline": "Not connected",
+  "navirasozials.settings.color": "Colour",
+  "navirasozials.settings.color.text": "Accent colour"
 }

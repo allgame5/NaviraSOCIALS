@@ -16,24 +16,47 @@ import java.util.Map;
 
 /** Farben, Schrift, runde Flächen und Icons – alles, was das Aussehen bestimmt. */
 public final class Ui {
-	static final int BG_TOP = 0xFF241D2D;
-	static final int BG_BOTTOM = 0xFF17131D;
-	static final int RAIL = 0xFF120F17;
-	static final int COLUMN = 0x40120E17;
-	static final int CARD = 0xFF2C2536;
-	static final int CARD_HOVER = 0xFF3A3047;
-	static final int FIELD = 0xFF16121C;
-	static final int LINE = 0x16FFFFFF;
-	static final int TEXT = 0xFFF6F1F7;
-	static final int SOFT = 0xFFCDC2D3;
-	static final int MUTED = 0xFF978BA2;
-	static final int ACCENT = 0xFFFF9560;
-	static final int ACCENT_2 = 0xFFFF6B84;
-	static final int ON_ACCENT = 0xFF2B1118;
-	static final int MINE = 0xFF8C4A78;
-	static final int MINE_2 = 0xFF69407F;
-	static final int ONLINE = 0xFF62D98B;
-	static final int DANGER = 0xFFE2506B;
+	// Neutrales Graphit; Farbe bringt nur der Akzent hinein.
+	static final int BG = 0xFF0C0D11;
+	static final int PANEL = 0xFF13151B;
+	static final int CONTENT = 0xFF171921;
+	static final int CARD = 0xFF1F222C;
+	static final int CARD_HOVER = 0xFF2A2E3A;
+	static final int FIELD = 0xFF0F1015;
+	static final int LINE = 0x12FFFFFF;
+	static final int TEXT = 0xFFF2F3F7;
+	static final int SOFT = 0xFFC3C6D1;
+	static final int MUTED = 0xFF7F8494;
+	static final int ONLINE = 0xFF3DD68C;
+	static final int DANGER = 0xFFF0506E;
+
+	/** Wählbare Akzentfarben: Name, Verlauf von, bis, Schrift darauf. */
+	static final String[] THEMES = {"violet", "blue", "pink", "coral", "green"};
+	private static final int[][] COLORS = {
+		{0xFF6D5DFC, 0xFF9B66F7, 0xFFFFFFFF},
+		{0xFF2F7CF6, 0xFF22A7F0, 0xFFFFFFFF},
+		{0xFFE8458B, 0xFFF26B9D, 0xFFFFFFFF},
+		{0xFFFF8A5B, 0xFFFF6680, 0xFF26100C},
+		{0xFF2FD183, 0xFF35D6B0, 0xFF062015}};
+	static int ACCENT = COLORS[0][0];
+	static int ACCENT_2 = COLORS[0][1];
+	static int ON_ACCENT = COLORS[0][2];
+
+	static void theme(String name) {
+		int i = Math.max(0, java.util.Arrays.asList(THEMES).indexOf(name));
+		ACCENT = COLORS[i][0];
+		ACCENT_2 = COLORS[i][1];
+		ON_ACCENT = COLORS[i][2];
+	}
+
+	static int themeColor(String name) {
+		return COLORS[Math.max(0, java.util.Arrays.asList(THEMES).indexOf(name))][0];
+	}
+
+	static int alpha(int color, int a) {
+		return color & 0xFFFFFF | a << 24;
+	}
+
 	/** Durchsichtig: Knopf ohne Fläche. */
 	static final int NONE = 0;
 
@@ -138,10 +161,10 @@ public final class Ui {
 		g.gradient(x, y, w, h, r, ACCENT, ACCENT_2, true);
 	}
 
-	/** Karte mit feinem Rand. */
+	/** Flache Karte mit einem Hauch Licht am Rand. */
 	static void card(Canvas g, int x, int y, int w, int h, int color) {
-		round(g, x, y, w, h, 9, color);
-		g.border(x, y, w, h, 9, LINE);
+		round(g, x, y, w, h, 10, color);
+		g.border(x, y, w, h, 10, 0x0CFFFFFF);
 	}
 
 	/** Kleine Zahl im Akzent-Verlauf; x ist die rechte Kante. */
