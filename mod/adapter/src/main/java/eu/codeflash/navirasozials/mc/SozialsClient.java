@@ -161,28 +161,28 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 				else show(settings);
 				next();
 			}
-			case 4 -> { // Kategorie „Tasten“, dann die mittlere Zeile anklicken
+			case 4 -> { // Kategorie „Tasten“, dann die erste Zeile anklicken
 				if (s == null || s.drawn < 5) break;
 				click(100, 106, false);
 				next();
 			}
 			case 5 -> {
 				if (testTicks < 20) break;
-				click(60, 94, true);
-				if (!"mute".equals(sozials.view.capturing())) finish(false);
+				click(50, 54, true);
+				if (!"open".equals(sozials.view.capturing())) finish(false);
 				next();
 			}
 			case 6 -> {
 				if (testTicks < 60) break;
-				boolean ok = s != null && s.bind(InputConstants.getKey("key.keyboard.e")) && !muteKey.isDefault() && !keyConflict("mute").isEmpty();
-				System.out.println("NAVIRASOZIALS Taste: " + keyName("mute") + ", auch belegt mit: " + keyConflict("mute"));
+				boolean ok = s != null && s.bind(InputConstants.getKey("key.keyboard.e")) && !openKey.isDefault() && !keyConflict("open").isEmpty();
+				System.out.println("NAVIRASOZIALS Taste: " + keyName("open") + ", auch belegt mit: " + keyConflict("open"));
 				if (ok) next();
 				else finish(false);
 			}
 			case 7 -> {
 				if (testTicks < 80) break;
-				resetKey("mute");
-				boolean ok = muteKey.isDefault() && keyConflict("mute").isEmpty();
+				resetKey("open");
+				boolean ok = openKey.isDefault() && keyConflict("open").isEmpty();
 				closeScreen();
 				next();
 				if (!ok) finish(false);

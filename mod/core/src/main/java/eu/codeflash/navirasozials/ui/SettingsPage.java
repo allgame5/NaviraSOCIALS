@@ -222,8 +222,9 @@ final class SettingsPage {
 
 	private int keys(Canvas g, int x, int y, int w) {
 		for (String key : new String[] {"open", "mute", "talk"}) {
-			int bw = 82;
-			int h = row(g, "key." + key, x, y, w, bw + 22);
+			int bw = Math.min(82, w * 38 / 100);
+			boolean changed = !v.mod.platform.keyIsDefault(key);
+			int h = row(g, "key." + key, x, y, w, changed ? bw + 22 : bw);
 			boolean waiting = key.equals(capturing);
 			int bx = x + w - bw - 8;
 			int by = y + h / 2 - 10;
@@ -234,7 +235,7 @@ final class SettingsPage {
 			Ui.centered(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, waiting ? v.tr("settings.key.press") : v.mod.platform.keyName(key), bw - 8), bx + bw / 2f, by + 10,
 				waiting ? Ui.ACCENT : Ui.TEXT);
 			v.hits.add(bx, by, bw, 20, () -> capturing = key);
-			if (!v.mod.platform.keyIsDefault(key)) {
+			if (changed) {
 				v.hits.button(g, "undo", bx - 21, by + 1, 18, Ui.NONE, Ui.MUTED, () -> v.mod.platform.resetKey(key));
 			}
 			y += h + 3;
