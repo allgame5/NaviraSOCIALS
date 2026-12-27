@@ -4,7 +4,7 @@ Freunde, Chat, Bilder und Sprach-Calls direkt in Minecraft – egal, auf welchem
 
 - `mod/` – die Fabric-Mod, eine einzige Jar für Minecraft 1.21 bis 26.4.1
 - `server/` – der Server, über den Freunde, Nachrichten, Bilder und Calls laufen
-Die Website dazu liegt im eigenen Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOCIALS_web) und läuft auf Vercel.
+Die Website dazu liegt im eigenen Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOZIALS_web) und läuft auf Vercel.
 
 ## 1. Server starten
 
@@ -55,7 +55,7 @@ Alle Tasten lassen sich im Fenster unter *Einstellungen → Tasten* ändern, gen
 
 ## Die Website
 
-Im Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOCIALS_web) liegt dieselbe Mod als Website: Freunde, Chat, Bilder und Calls im Browser. Sie läuft auf Vercel und ist kein eigenes Konto, sondern ein weiteres Gerät für dasselbe.
+Im Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOZIALS_web) liegt dieselbe Mod als Website: Freunde, Chat, Bilder und Calls im Browser. Sie läuft auf Vercel und ist kein eigenes Konto, sondern ein weiteres Gerät für dasselbe.
 
 Damit der Browser den Server erreicht, braucht es zwei Einträge:
 
