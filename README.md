@@ -60,7 +60,14 @@ Im Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOZIALS_web) liegt
 Damit der Browser den Server erreicht, braucht es zwei Einträge:
 
 - auf Vercel `VITE_SERVER` = `https://api.socials.codeflash.eu`, also die Adresse aus dem `proxy`-Abschnitt
-- hier in `docker-compose.yml` `WEB_ORIGIN` = die Adresse der Website, zum Beispiel `https://socials.codeflash.eu`
+- hier `WEB_ORIGIN` = die Adresse der Website, zum Beispiel `https://socials.codeflash.eu`
+
+Beides stellst du in `server/.env` ein, dann bleibt die `docker-compose.yml` unverändert:
+
+```
+DOMAIN=api.socials.codeflash.eu
+WEB_ORIGIN=https://socials.codeflash.eu
+```
 
 Ohne `WEB_ORIGIN` lässt der Server keinen Browser heran. Mehrere Adressen trennst du mit Komma, etwa für die Vorschau-Adressen von Vercel.
 

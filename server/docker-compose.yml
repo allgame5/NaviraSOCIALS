@@ -5,13 +5,13 @@ services:
     ports: ["6466:8080"]
     volumes: ["data:/data"]
     environment:
-      PUBLIC_ADDRESS: "94.75.223.102:6466" # nur für die Anzeige der Adresse im Protokoll
+      PUBLIC_ADDRESS: "${PUBLIC_ADDRESS:-94.75.223.102:6466}" # nur für die Anzeige der Adresse im Protokoll
       IMAGE_DAYS: 30
       MAX_IMAGE_MB: 3
       # Die Website kommt über Caddy; von dort steht die echte Adresse des Besuchers im Kopf der Anfrage.
       TRUST_PROXY: 1
       # Adresse der Website. Mehrere mit Komma trennen. Leer: kein Browser darf heran.
-      WEB_ORIGIN: "https://socials.codeflash.eu"
+      WEB_ORIGIN: "${WEB_ORIGIN:-https://socials.codeflash.eu}"
     # Abschottung: Selbst wer in das Programm einbricht, kommt nicht weiter.
     init: true
     read_only: true
@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
-      DOMAIN: "api.socials.codeflash.eu"
+      DOMAIN: "${DOMAIN:-api.socials.codeflash.eu}"
     volumes:
       - "./Caddyfile:/etc/caddy/Caddyfile:ro"
       - "caddy:/data"
