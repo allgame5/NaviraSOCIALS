@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "id": "navirasozials-mc",
+  "id": "navirasocials-mc",
   "version": "${version}",
-  "name": "NaviraSOZIALS (Minecraft ${minecraft})",
-  "description": "Verbindet NaviraSOZIALS mit dieser Minecraft-Version.",
+  "name": "NaviraSOCIALS (Minecraft ${minecraft})",
+  "description": "Verbindet NaviraSOCIALS mit dieser Minecraft-Version.",
   "license": "All Rights Reserved",
   "environment": "client",
   "entrypoints": {
-    "client": ["eu.codeflash.navirasozials.mc.SozialsClient"],
-    "modmenu": ["eu.codeflash.navirasozials.mc.ModMenuIntegration"]
+    "client": ["eu.codeflash.navirasocials.mc.SocialsClient"],
+    "modmenu": ["eu.codeflash.navirasocials.mc.ModMenuIntegration"]
   },
   "depends": {
     "minecraft": "${range}",
-    "navirasozials": "*",
+    "navirasocials": "*",
     "fabric-api": "*"
   },
-  "custom": { "modmenu": { "badges": ["library"], "parent": "navirasozials" } }
+  "custom": { "modmenu": { "badges": ["library"], "parent": "navirasocials" } }
 }

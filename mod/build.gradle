@@ -16,7 +16,7 @@ allprojects {
 tasks.register('bundle', Jar) {
 	description = 'Baut die eine Jar für alle Minecraft-Versionen.'
 	dependsOn ':core:jar'
-	archiveBaseName = 'NaviraSOZIALS'
+	archiveBaseName = 'NaviraSOCIALS'
 	destinationDirectory = layout.projectDirectory.dir('dist')
 	def adapters = fileTree('adapters') { include '*.jar' }
 	inputs.files(adapters)

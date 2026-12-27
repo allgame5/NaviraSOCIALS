@@ -7,7 +7,13 @@ import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { openDb } from './db.js';
 
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+const VERSIONS = [2, 3]; // 2: Mod vor der Kopplung
+const MAX_SESSIONS = 8; // Geräte gleichzeitig je Person
+const MAX_PAIRINGS = 200;
+const PAIR_MS = 3 * 60_000;
+/** Ohne I, O, 0 und 1, damit sich niemand vertippt. */
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_BOX = 9000; // Base64-Zeichen einer verschlüsselten Nachricht
 const MAX_PER_IP = 20;
 const MAX_NEW_PER_MINUTE = 30;
@@ -18,7 +24,7 @@ const DAY = 86_400_000;
 
 /** Muss exakt so auch im Client stehen (SocialClient.loginHash). */
 // Der Fingerabdruck bindet die Anmeldung an genau diesen Server: Ein fremder Server kann sie nicht weiterreichen.
-export const loginHash = (nonce, pin) => createHash('sha1').update(`navirasozials|${nonce}|${pin}`).digest('hex');
+export const loginHash = (nonce, pin) => createHash('sha1').update(`navirasocials|${nonce}|${pin}`).digest('hex');
 
 async function mojangLogin(name, serverId) {
   const url = `https://sessionserver.mojang.com/session/minecraft/hasJoined?username=${encodeURIComponent(name)}&serverId=${serverId}`;
@@ -58,20 +64,23 @@ class Fail extends Error {
 
 export function createApp({
   dataDir, offline = false, imageDays = 30, maxImageBytes = 3 << 20,
-  quotaBytes = 300 << 20, tls = null, pin = '',
+  quotaBytes = 300 << 20, tls = null, pin = '', trustProxy = false,
   login = offline ? offlineLogin : mojangLogin, ringMs = RING_MS,
 }) {
   const db = openDb(dataDir);
-  const online = new Map(); // userId -> session
+  const online = new Map(); // userId -> Set<session>, ein Eintrag je Gerät
+  const pairings = new Map(); // Kopplungscode -> {pub, name, ws, timer, claimedBy}
   const tokens = new Map(); // token -> session
   const calls = new Map(); // callId -> {id, a, b, live, timer}
   const imgPath = (id) => join(dataDir, 'images', id);
 
   // ---------- Hilfen ----------
-  const send = (id, msg) => {
-    const s = online.get(id);
-    if (s && s.ws.readyState === 1) s.ws.send(JSON.stringify(msg));
-  };
+  const NO_SESSION = new Set();
+  const sessionsOf = (id) => online.get(id) ?? NO_SESSION;
+  /** An ein bestimmtes Gerät. */
+  const sendTo = (s, msg) => { if (s.ws.readyState === 1) s.ws.send(JSON.stringify(msg)); };
+  /** An alle Geräte einer Person. */
+  const send = (id, msg) => { for (const s of sessionsOf(id)) sendTo(s, msg); };
   const friendship = (x, y) => db.get('SELECT * FROM friends WHERE a=? AND b=?', ...pair(x, y));
   const areFriends = (x, y) => friendship(x, y)?.state === 'friends';
   const blocked = (x, y) =>
@@ -81,9 +90,12 @@ export function createApp({
       .map((r) => r.id);
   const needFriend = (me, other) => { if (!areFriends(me, other)) throw new Fail('not_friends'); };
 
+  /** Wer spielt, zeigt das; ein offener Browser ist die schwächste Auskunft. */
+  const rank = (s) => ({ multiplayer: 3, singleplayer: 2, menu: 1 })[s.activity] ?? 0;
   const presence = (id) => {
-    const s = online.get(id);
-    return s ? { online: true, activity: s.activity, server: s.server } : { online: false, activity: 'none', server: '' };
+    let best = null;
+    for (const s of sessionsOf(id)) if (!best || rank(s) > rank(best)) best = s;
+    return best ? { online: true, activity: best.activity, server: best.server } : { online: false, activity: 'none', server: '' };
   };
 
   function lists(me) {
@@ -104,11 +116,30 @@ export function createApp({
       .map((r) => ({ id: r.id, name: r.name }));
     return out;
   }
-  const pushLists = (...ids) => { for (const id of ids) if (online.has(id)) send(id, { t: 'lists', ...lists(id) }); };
+  const pushLists = (...ids) => { for (const id of new Set(ids)) if (online.has(id)) send(id, { t: 'lists', ...lists(id) }); };
   const pushPresence = (id) => {
     const p = { t: 'presence', id, lastSeen: Date.now(), ...presence(id) };
     for (const f of friendIds(id)) send(f, p);
   };
+
+  // ---------- Kopplung ----------
+  /** Der Token steht nur als Hash in der Datenbank: Wer sie stiehlt, kommt in kein Konto. */
+  const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
+  const newCode = () => {
+    let code;
+    do { code = [...randomBytes(6)].map((b) => CODE_LETTERS[b % 32]).join(''); } while (pairings.has(code));
+    return code;
+  };
+  /** Prüfzahl aus dem Schlüssel des Browsers. Mod und Browser zeigen dieselbe, der Mensch vergleicht. */
+  const checkNumber = (pub) =>
+    String(createHash('sha256').update('navirasocials-pair').update(Buffer.from(pub, 'base64')).digest().readUInt32BE(0) % 1e6)
+      .padStart(6, '0');
+  const dropPairing = (p) => { clearTimeout(p.timer); pairings.delete(p.code); };
+  const deviceList = (s) => ({
+    t: 'devices',
+    devices: db.all('SELECT token, name, created, last_seen FROM devices WHERE user=? ORDER BY created', s.id)
+      .map((d) => ({ id: d.token, name: d.name, created: d.created, lastSeen: d.last_seen, here: s.device === d.token })),
+  });
 
   const msgOut = (m) => ({ id: m.id, from: m.sender, to: m.sender === m.a ? m.b : m.a, box: m.text, image: m.image ?? '', at: m.created });
 
@@ -117,11 +148,9 @@ export function createApp({
   function endCall(c, reason) {
     clearTimeout(c.timer);
     calls.delete(c.id);
-    for (const id of [c.a, c.b]) {
-      const s = online.get(id);
-      if (s) s.voicePeer = null;
-      send(id, { t: 'call.ended', call: c.id, reason });
-    }
+    for (const s of [c.from, c.to]) if (s) s.voicePeer = null;
+    // An alle Geräte, damit auch die klingelnden aufhören.
+    for (const id of [c.a, c.b]) send(id, { t: 'call.ended', call: c.id, reason });
   }
   const myCall = (me, callId) => {
     const c = calls.get(String(callId));
@@ -212,7 +241,7 @@ export function createApp({
       if (areFriends(s.id, String(m.to))) send(String(m.to), { t: 'typing', from: s.id });
     },
     status(s, m) {
-      const activity = ['menu', 'singleplayer', 'multiplayer'].includes(m.activity) ? m.activity : 'menu';
+      const activity = ['menu', 'singleplayer', 'multiplayer', 'web'].includes(m.activity) ? m.activity : 'menu';
       const server = activity === 'multiplayer' && /^[\w.\-:[\]]{1,120}$/.test(String(m.server ?? '')) ? String(m.server) : '';
       if (activity === s.activity && server === s.server) return;
       s.activity = activity;
@@ -226,10 +255,11 @@ export function createApp({
       if (callOf(s.id)) throw new Fail('in_call');
       if (!online.has(to)) throw new Fail('offline');
       if (callOf(to)) throw new Fail('busy');
-      const c = { id: randomUUID(), a: s.id, b: to, live: false };
+      const c = { id: randomUUID(), a: s.id, b: to, from: s, to: null, live: false };
       c.timer = setTimeout(() => endCall(c, 'no_answer'), ringMs);
       calls.set(c.id, c);
-      send(s.id, { t: 'call.ringing', call: c.id, with: to });
+      sendTo(s, { t: 'call.ringing', call: c.id, with: to }); // nur das Gerät, das anruft
+      // Alle Geräte der Gegenseite klingeln, angenommen wird auf einem.
       send(to, { t: 'call.incoming', call: c.id, from: s.id, k: m.k });
     },
     'call.accept'(s, m) {
@@ -237,15 +267,81 @@ export function createApp({
       if (!c || c.live || c.b !== s.id || !isKey(m.k)) return;
       clearTimeout(c.timer);
       c.live = true;
-      online.get(c.a).voicePeer = c.b;
-      online.get(c.b).voicePeer = c.a;
-      for (const id of [c.a, c.b]) send(id, { t: 'call.connected', call: c.id, k: m.k });
+      c.to = s;
+      c.from.voicePeer = s;
+      s.voicePeer = c.from;
+      // Die übrigen Geräte hören auf zu klingeln.
+      for (const other of sessionsOf(s.id)) if (other !== s) sendTo(other, { t: 'call.ended', call: c.id, reason: 'ended' });
+      for (const t of [c.from, s]) sendTo(t, { t: 'call.connected', call: c.id, k: m.k });
+    },
+    /** Die Mod gibt den Code ein, den der Browser zeigt. */
+    'pair.claim'(s, m) {
+      if (!s.pairs.take()) throw new Fail('slow_down');
+      const code = String(m.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const p = pairings.get(code);
+      if (!p || p.ws.readyState !== 1 || (p.claimedBy && p.claimedBy !== s.id)) throw new Fail('pair_unknown');
+      p.claimedBy = s.id;
+      sendTo(s, { t: 'pair.ask', code, check: checkNumber(p.pub), name: p.name, pub: p.pub });
+    },
+    /** Bestätigt: Die Mod reicht den eigenen Schlüssel verschlüsselt an den Browser weiter. */
+    'pair.accept'(s, m) {
+      const p = pairings.get(String(m.code ?? '').toUpperCase());
+      if (!p || p.claimedBy !== s.id || p.ws.readyState !== 1) throw new Fail('pair_unknown');
+      if (!isBox(m.box) || !isKey(m.eph)) throw new Fail('outdated');
+      dropPairing(p);
+      const token = randomBytes(32).toString('base64url');
+      db.run('INSERT INTO devices VALUES(?,?,?,?,?)', tokenHash(token), s.id, p.name, Date.now(), Date.now());
+      // Den Inhalt der Schachtel kann nur der Browser öffnen, der Server sieht nur Buchstaben.
+      p.ws.send(JSON.stringify({ t: 'pair.ok', token, box: m.box, eph: m.eph, me: { id: s.id, name: s.name } }));
+      sendTo(s, { t: 'pair.done', name: p.name });
+      sendTo(s, deviceList(s));
+    },
+    'pair.reject'(s, m) {
+      const p = pairings.get(String(m.code ?? '').toUpperCase());
+      if (!p || p.claimedBy !== s.id) return;
+      dropPairing(p);
+      if (p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'pair.denied' }));
+    },
+    devices(s) { sendTo(s, deviceList(s)); },
+    'device.remove'(s, m) {
+      const id = String(m.id ?? '');
+      if (!db.get('SELECT 1 FROM devices WHERE token=? AND user=?', id, s.id)) return;
+      db.run('DELETE FROM devices WHERE token=?', id);
+      for (const other of [...sessionsOf(s.id)]) {
+        if (other.device !== id) continue;
+        leave(other);
+        other.ws.close(4006, 'device removed');
+      }
+      sendTo(s, deviceList(s));
     },
     'call.end'(s, m) {
       const c = myCall(s.id, m.call);
       if (c) endCall(c, !c.live && c.b === s.id ? 'declined' : 'ended');
     },
   };
+
+  // ---------- Skins ----------
+  /** Köpfe für die Website. Die Mod holt sie selbst bei Mojang, der Browser darf das nicht. */
+  const skins = new Map(); // id -> {at, body}
+  const SKIN_MS = 6 * 3600_000;
+  async function skinOf(id) {
+    const hit = skins.get(id);
+    if (hit && Date.now() - hit.at < SKIN_MS) return hit.body;
+    let body = null;
+    try {
+      const res = await fetch(`https://sessionserver.mojang.com/session/minecraft/profile/${id}`, { signal: AbortSignal.timeout(6000) });
+      const data = res.ok ? await res.json() : null;
+      const textures = data?.properties?.find((p) => p.name === 'textures');
+      const url = textures && JSON.parse(Buffer.from(textures.value, 'base64').toString()).textures?.SKIN?.url;
+      if (url && new URL(url).host === 'textures.minecraft.net') {
+        const image = await fetch(url, { signal: AbortSignal.timeout(6000) });
+        if (image.ok) body = Buffer.from(await image.arrayBuffer());
+      }
+    } catch { /* ohne Skin geht es auch */ }
+    if (skins.size > 500) skins.clear();
+    skins.set(id, { at: Date.now(), body });
+    return body;
+  }
 
   // ---------- HTTP: Bilder ----------
   const reply = (res, code, body) => {
@@ -277,6 +373,14 @@ export function createApp({
       return reply(res, 201, { id });
     }
 
+    const who = /^\/skin\/([0-9a-f]{32})$/.exec(path);
+    if (req.method === 'GET' && who) {
+      const body = await skinOf(who[1]);
+      if (!body) return reply(res, 404, { error: 'not_found' });
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': body.length, 'cache-control': 'private, max-age=3600' });
+      return res.end(body);
+    }
+
     const m = /^\/images\/([0-9a-f]{32})$/.exec(path);
     if (req.method === 'GET' && m) {
       const img = db.get(
@@ -306,64 +410,106 @@ export function createApp({
   }, 60_000);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
   wss.on('connection', (ws, req) => {
-    const ip = req.socket.remoteAddress ?? '';
+    // Hinter Caddy steht die echte Adresse in x-forwarded-for; ohne Proxy wäre sie fälschbar.
+    const forwarded = trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
+    const ip = forwarded || req.socket.remoteAddress || '';
     const entry = perIp.get(ip) ?? { open: 0, fresh: 0 };
     perIp.set(ip, entry);
     entry.open++;
     entry.fresh++;
     ws.on('close', () => { entry.open--; });
     // Hinter einem eigenen Proxy (tls = null) kämen alle von derselben Adresse.
-    if (wss.clients.size > MAX_CONNECTIONS || (tls && (entry.open > MAX_PER_IP || entry.fresh > MAX_NEW_PER_MINUTE))) {
+    if (wss.clients.size > MAX_CONNECTIONS || ((tls || trustProxy) && (entry.open > MAX_PER_IP || entry.fresh > MAX_NEW_PER_MINUTE))) {
       ws.on('error', () => {});
       return ws.close(1013, 'too many connections');
     }
     let s = null;
     let busy = false;
+    let pending = null; // laufende Kopplung dieses Browsers
     const nonce = randomBytes(20).toString('hex');
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
     ws.on('error', () => {});
-    const authTimer = setTimeout(() => ws.close(4000, 'auth timeout'), 20_000);
+    let authTimer = setTimeout(() => ws.close(4000, 'auth timeout'), 20_000);
     ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, nonce, offline }));
+
+    /** Der Browser fragt vor jeder Anmeldung nach einem Kopplungscode. */
+    function startPairing(m) {
+      if (pending || pairings.size >= MAX_PAIRINGS || !isKey(m.pub)) return ws.close(4004, 'outdated');
+      const name = String(m.name ?? '').replace(/[^\p{L}\p{N} .\-_]/gu, '').slice(0, 40) || 'Browser';
+      const code = newCode();
+      const p = { code, pub: m.pub, name, ws, claimedBy: null };
+      p.timer = setTimeout(() => {
+        pairings.delete(code);
+        pending = null;
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'pair.expired' }));
+      }, PAIR_MS);
+      pairings.set(code, p);
+      pending = p;
+      // Solange die Kopplung läuft, wird die Verbindung nicht wegen fehlender Anmeldung geschlossen.
+      clearTimeout(authTimer);
+      authTimer = setTimeout(() => ws.close(4000, 'auth timeout'), PAIR_MS + 10_000);
+      ws.send(JSON.stringify({ t: 'pair.code', code, check: checkNumber(m.pub), seconds: PAIR_MS / 1000 }));
+    }
 
     async function auth(m) {
       if (busy || m.t !== 'auth') return;
       busy = true;
-      if (m.v !== PROTOCOL || !isKey(m.key)) return ws.close(4004, 'outdated');
-      const name = String(m.name ?? '');
+      if (!VERSIONS.includes(m.v) || !isKey(m.key)) return ws.close(4004, 'outdated');
       let user = null;
-      try { if (/^\w{1,16}$/.test(name)) user = await login(name, loginHash(nonce, pin)); } catch (e) { console.error('login', e.message); }
+      let device = null;
+      if (typeof m.device === 'string' && m.device) {
+        // Gekoppeltes Gerät: Mojang ist nicht nötig, die Mod hat dieses Gerät bestätigt.
+        device = db.get('SELECT * FROM devices WHERE token=?', tokenHash(m.device));
+        if (device) user = db.get('SELECT id, name FROM users WHERE id=?', device.user);
+      } else {
+        const name = String(m.name ?? '');
+        try { if (/^\w{1,16}$/.test(name)) user = await login(name, loginHash(nonce, pin)); } catch (e) { console.error('login', e.message); }
+      }
       clearTimeout(authTimer);
       if (ws.readyState !== 1) return;
       if (!user) { ws.send(JSON.stringify({ t: 'error', code: 'login_failed' })); return ws.close(4003, 'login failed'); }
 
-      const old = online.get(user.id);
-      if (old) { leave(old); old.ws.close(4001, 'logged in elsewhere'); }
+      const set = online.get(user.id) ?? new Set();
+      online.set(user.id, set);
+      // Dasselbe Gerät zweimal: Die ältere Verbindung geht, etwa nach einem Neustart des Browsers.
+      for (const old of [...set]) {
+        if (!device || old.device !== device.token) continue;
+        leave(old);
+        old.ws.close(4001, 'logged in elsewhere');
+      }
+      if (set.size >= MAX_SESSIONS) {
+        ws.send(JSON.stringify({ t: 'error', code: 'too_many_devices' }));
+        return ws.close(4005, 'too many devices');
+      }
+      if (device) db.run('UPDATE devices SET last_seen=? WHERE token=?', Date.now(), device.token);
       const oldKey = db.get('SELECT key FROM users WHERE id=?', user.id)?.key;
       db.run(`INSERT INTO users(id,name,last_seen,key) VALUES(?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, last_seen=excluded.last_seen, key=excluded.key`,
         user.id, user.name, Date.now(), m.key);
-      s = { ...user, ws, token: randomBytes(24).toString('hex'), activity: 'menu', server: '', voicePeer: null,
-        cmds: new Bucket(40, 10), voice: new Bucket(120, 60), uploads: new Bucket(8, 0.2), adds: new Bucket(10, 0.05) };
-      online.set(s.id, s);
+      s = { ...user, ws, token: randomBytes(24).toString('hex'), device: device?.token ?? null,
+        activity: device ? 'web' : 'menu', server: '', voicePeer: null,
+        cmds: new Bucket(40, 10), voice: new Bucket(120, 60), uploads: new Bucket(8, 0.2),
+        adds: new Bucket(10, 0.05), pairs: new Bucket(6, 0.1) };
+      set.add(s);
       tokens.set(s.token, s);
-      send(s.id, { t: 'ready', me: { id: s.id, name: s.name }, token: s.token, maxImage: maxImageBytes, ...lists(s.id) });
+      sendTo(s, { t: 'ready', me: { id: s.id, name: s.name }, token: s.token, maxImage: maxImageBytes, ...lists(s.id) });
       if (oldKey !== m.key) pushLists(...friendIds(s.id));
       pushPresence(s.id);
     }
 
     ws.on('message', (data, binary) => {
-      if (binary) { // Sprachpaket: unverändert an die Gegenseite
-        if (!s?.voicePeer || data.length > 1500 || !s.voice.take()) return;
-        const peer = online.get(s.voicePeer);
-        if (peer && peer.ws.readyState === 1 && peer.ws.bufferedAmount < 32 * 1024) peer.ws.send(data, { binary: true });
+      if (binary) { // Sprachpaket: unverändert an das Gerät am anderen Ende
+        const peer = s?.voicePeer;
+        if (!peer || data.length > 1500 || !s.voice.take()) return;
+        if (peer.ws.readyState === 1 && peer.ws.bufferedAmount < 32 * 1024) peer.ws.send(data, { binary: true });
         return;
       }
       let m;
       try { m = JSON.parse(data.toString()); } catch { return; }
       if (!m || typeof m !== 'object') return;
-      if (!s) { auth(m); return; }
-      if (online.get(s.id) !== s) return;
+      if (!s) { if (m.t === 'pair.start') startPairing(m); else auth(m); return; }
+      if (!online.get(s.id)?.has(s)) return;
       if (!s.cmds.take()) return send(s.id, { t: 'error', code: 'slow_down' });
       const h = Object.hasOwn(handlers, m.t) ? handlers[m.t] : null;
       if (!h) return;
@@ -372,15 +518,18 @@ export function createApp({
         else { console.error(m.t, e); send(s.id, { t: 'error', code: 'server' }); }
       }
     });
-    ws.on('close', () => { clearTimeout(authTimer); if (s) leave(s); });
+    ws.on('close', () => { clearTimeout(authTimer); if (pending) dropPairing(pending); if (s) leave(s); });
   });
 
   function leave(s) {
     tokens.delete(s.token);
-    if (online.get(s.id) !== s) return;
+    const set = online.get(s.id);
+    if (!set?.has(s)) return;
+    set.delete(s);
+    if (!set.size) online.delete(s.id);
     const c = callOf(s.id);
-    if (c) endCall(c, 'ended');
-    online.delete(s.id);
+    // Ein Call gehört zu einem Gerät. Ein klingelnder endet erst, wenn kein Gerät mehr da ist.
+    if (c && (c.from === s || c.to === s || (!c.live && !online.has(s.id)))) endCall(c, 'ended');
     db.run('UPDATE users SET last_seen=? WHERE id=?', Date.now(), s.id);
     pushPresence(s.id);
   }
@@ -413,6 +562,7 @@ export function createApp({
       clearInterval(ipReset);
       clearInterval(janitor);
       for (const c of [...calls.values()]) clearTimeout(c.timer);
+      for (const p of [...pairings.values()]) clearTimeout(p.timer);
       for (const ws of wss.clients) ws.terminate();
       await new Promise((r) => wss.close(r));
       await new Promise((r) => { server.close(r); server.closeAllConnections(); });

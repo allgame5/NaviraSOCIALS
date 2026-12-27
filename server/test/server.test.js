@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
+import { request } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -11,7 +13,7 @@ async function setup(t, opts = {}) {
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
   t.after(() => app.close());
-  const join_ = async (name) => {
+  const connect = async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     const inbox = [];
     const waiters = [];
@@ -33,11 +35,35 @@ async function setup(t, opts = {}) {
       has: (type) => inbox.some((m) => m.t === type),
     };
     await c.next('hello');
+    return c;
+  };
+  const join_ = async (name) => {
+    const c = await connect();
     c.send({ t: 'auth', v: 2, name, key: opts.key ?? K });
     if (!opts.login) { const r = await c.next('ready'); c.id = r.me.id; c.token = r.token; }
     return c;
   };
-  return { app, port, join: join_ };
+  /** Koppelt ein Gerät an das Konto der Mod und meldet es an, so wie es der Browser tut. */
+  const pair_ = async (mod, name = 'Firefox') => {
+    const web = await connect();
+    web.send({ t: 'pair.start', pub: K, name });
+    const shown = await web.next('pair.code');
+    mod.send({ t: 'pair.claim', code: shown.code });
+    const ask = await mod.next('pair.ask');
+    assert.equal(ask.check, shown.check);
+    mod.send({ t: 'pair.accept', code: ask.code, box: BOX, eph: K });
+    const ok = await web.next('pair.ok');
+    await mod.next('pair.done');
+    web.close = () => web.ws.close();
+    const device = await connect();
+    device.send({ t: 'auth', v: 3, device: ok.token, key: K });
+    const ready = await device.next('ready');
+    device.id = ready.me.id;
+    device.token = ready.token;
+    device.pairing = ok;
+    return device;
+  };
+  return { app, port, connect, join: join_, pair: pair_ };
 }
 const befriend = async (a, b, bName) => {
   a.send({ t: 'friend.add', name: bName });
@@ -136,13 +162,94 @@ test('Klingeln läuft ab', async (t) => {
   assert.equal((await b.next('call.ended')).reason, 'no_answer');
 });
 
-test('Falscher Login wird abgewiesen, zweiter Login ersetzt den ersten', async (t) => {
+test('Falscher Login wird abgewiesen, zwei Anmeldungen bleiben nebeneinander', async (t) => {
   const bad = await setup(t, { login: async () => null });
   const x = await bad.join('Fake');
   assert.equal((await x.next('closed')).code, 4003);
   const { join } = await setup(t);
-  const a = await join('Anna'); await join('Anna');
-  assert.equal((await a.next('closed')).code, 4001);
+  const a = await join('Anna'); const a2 = await join('Anna');
+  assert.equal(a.has('closed'), false);
+  assert.equal(a2.id, a.id);
+});
+
+test('Kopplung: Prüfzahl stimmt überein, der Browser bekommt die Schachtel', async (t) => {
+  const { join, connect } = await setup(t);
+  const mod = await join('Anna');
+  const web = await connect();
+  web.send({ t: 'pair.start', pub: K, name: 'Firefox auf Linux' });
+  const shown = await web.next('pair.code');
+  assert.match(shown.code, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.match(shown.check, /^\d{6}$/);
+  mod.send({ t: 'pair.claim', code: 'ZZZZZZ' });
+  assert.equal((await mod.next('error')).code, 'pair_unknown');
+  mod.send({ t: 'pair.claim', code: shown.code.toLowerCase() });
+  const ask = await mod.next('pair.ask');
+  assert.equal(ask.check, shown.check);
+  assert.equal(ask.pub, K);
+  assert.equal(ask.name, 'Firefox auf Linux');
+  mod.send({ t: 'pair.accept', code: ask.code, box: BOX, eph: K });
+  const ok = await web.next('pair.ok');
+  assert.equal(ok.box, BOX);
+  assert.equal(ok.eph, K);
+  assert.equal(ok.me.name, 'Anna');
+  // Derselbe Code lässt sich kein zweites Mal verwenden.
+  mod.send({ t: 'pair.claim', code: shown.code });
+  assert.equal((await mod.next('error')).code, 'pair_unknown');
+});
+
+test('Abgelehnte Kopplung und abgelaufener Code', async (t) => {
+  const { join, connect } = await setup(t);
+  const mod = await join('Anna');
+  const web = await connect();
+  web.send({ t: 'pair.start', pub: K, name: 'Browser' });
+  const shown = await web.next('pair.code');
+  mod.send({ t: 'pair.claim', code: shown.code });
+  await mod.next('pair.ask');
+  mod.send({ t: 'pair.reject', code: shown.code });
+  await web.next('pair.denied');
+  mod.send({ t: 'pair.accept', code: shown.code, box: BOX, eph: K });
+  assert.equal((await mod.next('error')).code, 'pair_unknown');
+});
+
+test('Zwei Geräte: Nachricht an beide, Anruf klingelt überall, angenommen wird einmal', async (t) => {
+  const { join, pair } = await setup(t);
+  const mod = await join('Anna');
+  const web = await pair(mod);
+  const ben = await join('Ben');
+  await befriend(mod, ben, 'Ben');
+  await web.next('lists', (m) => m.friends.length === 1);
+  ben.send({ t: 'chat.send', to: mod.id, box: BOX });
+  await mod.next('chat.msg');
+  await web.next('chat.msg');
+  ben.send({ t: 'call.start', to: mod.id, k: K });
+  const ring = await mod.next('call.incoming');
+  await web.next('call.incoming');
+  web.send({ t: 'call.accept', call: ring.call, k: K });
+  await web.next('call.connected');
+  await ben.next('call.connected');
+  await mod.next('call.ended'); // das zweite Gerät hört auf zu klingeln
+  ben.ws.send(Buffer.from([5, 6]));
+  assert.deepEqual([...(await web.next('voice')).d], [5, 6]);
+  assert.equal(mod.has('voice'), false);
+  // Die Mod zeigt den Browser als anwesend, aber das Spiel ist aussagekräftiger.
+  mod.send({ t: 'status', activity: 'multiplayer', server: 'hypixel.net' });
+  assert.equal((await ben.next('presence')).server, 'hypixel.net');
+});
+
+test('Gerät entfernen wirft es hinaus und der Token gilt nicht mehr', async (t) => {
+  const { join, pair, connect } = await setup(t);
+  const mod = await join('Anna');
+  const web = await pair(mod);
+  mod.send({ t: 'devices' });
+  const list = await mod.next('devices');
+  assert.equal(list.devices.length, 1);
+  assert.equal(list.devices[0].name, 'Firefox');
+  mod.send({ t: 'device.remove', id: list.devices[0].id });
+  assert.equal((await web.next('closed')).code, 4006);
+  await mod.next('devices', (m) => m.devices.length === 0);
+  const again = await connect();
+  again.send({ t: 'auth', v: 3, device: web.pairing.token, key: K });
+  assert.equal((await again.next('closed')).code, 4003);
 });
 
 test('Speicherplatz pro Person ist begrenzt', async (t) => {
@@ -151,6 +258,31 @@ test('Speicherplatz pro Person ist begrenzt', async (t) => {
   const up = () => fetch(`http://127.0.0.1:${port}/images`, { method: 'POST', headers: { authorization: `Bearer ${a.token}` }, body: png });
   assert.equal((await up()).status, 201);
   assert.equal((await up()).status, 507);
+});
+
+test('Hinter einem Proxy zählt die echte Adresse des Besuchers', async (t) => {
+  const { port } = await setup(t, { trustProxy: true });
+  // Eigener Handschlag, weil die WebSocket-Klasse keine eigenen Kopfzeilen mitschickt.
+  const open = (ip) => new Promise((resolve) => {
+    const req = request({
+      port, path: '/ws', headers: {
+        connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64'), 'x-forwarded-for': `${ip}, 10.0.0.1`,
+      },
+    });
+    // Die erste Antwort kann schon im Rest des Handschlags stecken.
+    req.on('upgrade', (res, socket, head) => {
+      const first = (d) => resolve({ ok: d[0] === 0x81, socket });
+      if (head?.length) first(head); else socket.once('data', first);
+    });
+    req.on('error', () => resolve({ ok: false }));
+    req.end();
+  });
+  const many = [];
+  for (let i = 0; i < 21; i++) many.push(await open('203.0.113.7'));
+  assert.equal(many.filter((c) => c.ok).length, 20, 'eine Adresse kommt nicht unbegrenzt durch');
+  assert.equal((await open('203.0.113.8')).ok, true, 'eine andere Adresse aber schon');
+  for (const c of many) c.socket?.destroy();
 });
 
 test('Alte Clients ohne Verschlüsselung werden abgewiesen', async (t) => {

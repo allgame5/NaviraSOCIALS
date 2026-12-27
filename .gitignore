@@ -8,3 +8,4 @@ mod/adapters/
 mod/dist/
 .idea/
 *.iml
+web/dist/

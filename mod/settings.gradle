@@ -8,7 +8,7 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'navirasozials'
+rootProject.name = 'navirasocials'
 include 'core'
 
 // -Pmc=1.21.1 baut nur diesen Adapter, -Pmc=all alle. Ohne Angabe nur den Kern.

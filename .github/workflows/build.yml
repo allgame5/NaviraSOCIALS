@@ -19,6 +19,20 @@ jobs:
       - run: npm install --no-audit --no-fund && npm test
         working-directory: server
 
+  # Die Website: Typen, Verschlüsselung und der fertige Bau.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
   versions:
     runs-on: ubuntu-latest
     outputs:
@@ -63,7 +77,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
-      SOZIALS_SERVER: ${{ vars.SOZIALS_SERVER }}
+      SOCIALS_SERVER: ${{ vars.SOCIALS_SERVER || vars.SOZIALS_SERVER }}
     defaults:
       run: { working-directory: mod }
     steps:
@@ -75,10 +89,10 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { pattern: adapter-*, path: mod/adapters, merge-multiple: true }
       - run: |
-          if [ -n "$SOZIALS_SERVER" ]; then gradle bundle "-Pdefault_server=$SOZIALS_SERVER"; else gradle bundle; fi
+          if [ -n "$SOCIALS_SERVER" ]; then gradle bundle "-Pdefault_server=$SOCIALS_SERVER"; else gradle bundle; fi
           { echo "### Enthaltene Minecraft-Versionen"; ls adapters | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        with: { name: NaviraSOZIALS, path: mod/dist/*.jar, if-no-files-found: error }
+        with: { name: NaviraSOCIALS, path: mod/dist/*.jar, if-no-files-found: error }
 
   # Startet jedes Minecraft wirklich mit der fertigen Jar und öffnet das Fenster.
   start:
@@ -104,7 +118,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with: { gradle-version: '${{ env.GRADLE_VERSION }}' }
       - uses: actions/download-artifact@v7
-        with: { name: NaviraSOZIALS, path: mod/dist }
+        with: { name: NaviraSOCIALS, path: mod/dist }
       # Die Paketserver hängen manchmal. Dann lieber abbrechen und neu versuchen.
       - name: Testprogramme installieren
         run: |
@@ -122,10 +136,10 @@ jobs:
         run: |
           mkdir -p modmenu
           hole() {
-            curl -sfG -A "allgame5/NaviraSOZIALS" "https://api.modrinth.com/v2/project/$1/version" \
+            curl -sfG -A "allgame5/NaviraSOCIALS" "https://api.modrinth.com/v2/project/$1/version" \
               --data-urlencode "game_versions=[\"$MC\"]" --data-urlencode 'loaders=["fabric"]' > "/tmp/$1.json" || return 0
             url=$(jq -r '.[0].files | (map(select(.primary)) + .)[0].url // empty' "/tmp/$1.json")
-            [ -n "$url" ] && curl -sfL -A "allgame5/NaviraSOZIALS" -o "modmenu/$1.jar" "$url" || echo "Kein $1 für $MC"
+            [ -n "$url" ] && curl -sfL -A "allgame5/NaviraSOCIALS" -o "modmenu/$1.jar" "$url" || echo "Kein $1 für $MC"
           }
           hole modmenu
           # P7dR8mSH ist die Fabric API, die ist schon dabei.
@@ -144,7 +158,7 @@ jobs:
             :mc-${{ matrix.mc }}:selfTest 2>&1 | tee start.log || true
           # Nur die letzten Bilder behalten, davor ist es der Ladebildschirm.
           ls bilder/*.png | head -n -15 | xargs -r rm
-          grep -q NAVIRASOZIALS_SELFTEST_OK start.log
+          grep -q NAVIRASOCIALS_SELFTEST_OK start.log
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -163,7 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
-        with: { name: NaviraSOZIALS, path: /tmp/jar }
+        with: { name: NaviraSOCIALS, path: /tmp/jar }
       - uses: actions/download-artifact@v7
         with: { pattern: start-*, path: /tmp/start }
       - run: |
@@ -173,7 +187,7 @@ jobs:
           for d in /tmp/start/start-*; do
             m=${d##*/start-}
             ls "$d"/bilder/*.png 2>/dev/null | tail -12 | xargs -r -d '\n' sh -c 'montage "$@" -tile 3x -geometry 800x500+2+2 -quality 85 "bilder/'"$m"'.jpg"' _ || true
-            grep -E 'NAVIRASOZIALS|modmenu|Loading Minecraft|navirasozials-mc' "$d/start.log" > "bilder/$m.txt" || true
+            grep -E 'NAVIRASOCIALS|modmenu|Loading Minecraft|navirasocials-mc' "$d/start.log" > "bilder/$m.txt" || true
           done
           git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Ergebnis von ${GITHUB_SHA::7}"
@@ -185,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v7
-        with: { name: NaviraSOZIALS, path: dist }
+        with: { name: NaviraSOCIALS, path: dist }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.jar --generate-notes --repo "$GITHUB_REPOSITORY"

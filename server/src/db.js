@@ -1,10 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function openDb(dataDir) {
   mkdirSync(join(dataDir, 'images'), { recursive: true });
-  const db = new DatabaseSync(join(dataDir, 'sozials.db'));
+  // Vor der Umbenennung hieß die Datei sozials.db. Eine vorhandene bleibt in Gebrauch.
+  const older = join(dataDir, 'sozials.db');
+  const db = new DatabaseSync(existsSync(older) ? older : join(dataDir, 'socials.db'));
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -29,6 +31,11 @@ export function openDb(dataDir) {
       read INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS messages_pair ON messages(a, b, id);
     CREATE INDEX IF NOT EXISTS messages_image ON messages(image);
+    -- Gekoppelte Geräte, etwa ein Browser. Der Token steht nur als Hash hier.
+    CREATE TABLE IF NOT EXISTS devices(
+      token TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+      created INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS devices_user ON devices(user);
   `);
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'key')) {
     db.exec("ALTER TABLE users ADD COLUMN key TEXT NOT NULL DEFAULT ''");

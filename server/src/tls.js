@@ -14,7 +14,7 @@ export function loadTls(dataDir) {
   if (!existsSync(keyFile) || !existsSync(certFile)) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-      '-keyout', keyFile, '-out', certFile, '-days', '36500', '-subj', '/CN=navirasozials'], { stdio: 'pipe' });
+      '-keyout', keyFile, '-out', certFile, '-days', '36500', '-subj', '/CN=navirasocials'], { stdio: 'pipe' });
     chmodSync(keyFile, 0o600);
   }
   const cert = readFileSync(certFile);

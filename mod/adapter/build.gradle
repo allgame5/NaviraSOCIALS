@@ -5,7 +5,7 @@ def target = new JsonSlurper().parse(rootProject.file('versions.json')).find { "
 def modern = target.id >= 260000
 apply plugin: modern ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap'
 
-base { archivesName = "navirasozials-mc${target.mc}" }
+base { archivesName = "navirasocials-mc${target.mc}" }
 version = "${project.mod_version}.${target.id}" // jede Version braucht eine eigene Nummer, damit Fabric auswählen kann
 
 dependencies {
@@ -56,7 +56,7 @@ tasks.register('collect', Copy) {
 // Startet das echte Spiel mit der fertigen Sammel-Jar, öffnet das Fenster und beendet es wieder.
 tasks.register('selfTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	mods.setFrom(fileTree(rootProject.file('dist')) { include '*.jar' }, fileTree(rootProject.file('modmenu')) { include '*.jar' }, configurations.productionRuntimeMods)
-	jvmArgs.add('-Dnavirasozials.selftest=true')
+	jvmArgs.add('-Dnavirasocials.selftest=true')
 	jvmArgs.add('-Drenderpearl.vulkan.allowcpudevice=true') // Testrechner haben keine Grafikkarte
 	useXVFB = false // den Bildschirm stellt der Workflow bereit
 	javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(modern ? 25 : 21) }

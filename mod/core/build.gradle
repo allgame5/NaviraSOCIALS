@@ -10,12 +10,12 @@ dependencies {
 	compileOnly 'com.google.code.gson:gson:2.10.1' // bringt Minecraft selbst mit
 }
 
-base { archivesName = 'navirasozials-core' }
+base { archivesName = 'navirasocials-core' }
 
 processResources {
 	def values = [version: project.version, default_server: project.default_server]
 	inputs.properties values
-	filesMatching(['fabric.mod.json', 'navirasozials-server.txt']) { expand values }
+	filesMatching(['fabric.mod.json', 'navirasocials-server.txt']) { expand values }
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -24,5 +24,5 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 jar {
-	from(rootProject.file('DM-Sans-LICENSE.txt'))
+	from(rootProject.file('Rubik-LICENSE.txt'))
 }
