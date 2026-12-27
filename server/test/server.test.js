@@ -285,6 +285,43 @@ test('Hinter einem Proxy zählt die echte Adresse des Besuchers', async (t) => {
   for (const c of many) c.socket?.destroy();
 });
 
+test('Website auf einer anderen Adresse: erlaubt ist nur, was eingetragen ist', async (t) => {
+  const { join, port } = await setup(t, { webOrigins: ['https://socials.codeflash.eu'] });
+  const a = await join('Anna');
+  const ask = (origin, method = 'OPTIONS') => fetch(`http://127.0.0.1:${port}/images`, {
+    method, headers: { origin, authorization: `Bearer ${a.token}` },
+  });
+  const good = await ask('https://socials.codeflash.eu');
+  assert.equal(good.status, 204);
+  assert.equal(good.headers.get('access-control-allow-origin'), 'https://socials.codeflash.eu');
+  assert.equal(good.headers.get('access-control-allow-headers'), 'authorization');
+  const bad = await ask('https://boese.example');
+  assert.equal(bad.status, 403);
+  assert.equal(bad.headers.get('access-control-allow-origin'), null);
+
+  // Eine fremde Seite darf auch keine Verbindung aufmachen.
+  const open = (origin) => new Promise((resolve) => {
+    const req = request({
+      port, path: '/ws', headers: {
+        connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64'), origin,
+      },
+    });
+    req.on('upgrade', (res, socket, head) => {
+      const first = (d) => resolve({ ok: d[0] === 0x81, socket });
+      if (head?.length) first(head); else socket.once('data', first);
+    });
+    req.on('error', () => resolve({ ok: false }));
+    req.end();
+  });
+  const allowed = await open('https://socials.codeflash.eu');
+  assert.equal(allowed.ok, true);
+  allowed.socket?.destroy();
+  const refused = await open('https://boese.example');
+  assert.equal(refused.ok, false);
+  refused.socket?.destroy();
+});
+
 test('Alte Clients ohne Verschlüsselung werden abgewiesen', async (t) => {
   const { port } = await setup(t);
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);

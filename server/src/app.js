@@ -64,7 +64,7 @@ class Fail extends Error {
 
 export function createApp({
   dataDir, offline = false, imageDays = 30, maxImageBytes = 3 << 20,
-  quotaBytes = 300 << 20, tls = null, pin = '', trustProxy = false,
+  quotaBytes = 300 << 20, tls = null, pin = '', trustProxy = false, webOrigins = [],
   login = offline ? offlineLogin : mojangLogin, ringMs = RING_MS,
 }) {
   const db = openDb(dataDir);
@@ -348,8 +348,29 @@ export function createApp({
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
   };
+  /**
+    * Liegt die Website woanders (etwa auf Vercel), muss der Browser die Erlaubnis bekommen.
+    * Ohne WEB_ORIGIN bleibt alles beim Alten: Dann zählt nur, wer von derselben Adresse kommt.
+    */
+  function allowOrigin(req, res) {
+    const origin = req.headers.origin;
+    if (!origin || !webOrigins.includes(origin)) return false;
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('access-control-allow-headers', 'authorization');
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    res.setHeader('access-control-max-age', '86400');
+    res.setHeader('vary', 'Origin');
+    return true;
+  }
+
   async function onHttp(req, res) {
     const path = req.url.split('?')[0];
+    allowOrigin(req, res);
+    // Die Vorabfrage des Browsers beantworten, bevor irgendetwas geprüft wird.
+    if (req.method === 'OPTIONS') {
+      res.writeHead(res.hasHeader('access-control-allow-origin') ? 204 : 403);
+      return res.end();
+    }
     if (path === '/health') return reply(res, 200, { ok: true });
     const s = tokens.get((req.headers.authorization ?? '').replace(/^Bearer /, ''));
     if (!s) return reply(res, 401, { error: 'unauthorized' });
@@ -422,6 +443,12 @@ export function createApp({
     if (wss.clients.size > MAX_CONNECTIONS || ((tls || trustProxy) && (entry.open > MAX_PER_IP || entry.fresh > MAX_NEW_PER_MINUTE))) {
       ws.on('error', () => {});
       return ws.close(1013, 'too many connections');
+    }
+    // Die Mod schickt keine Herkunft mit; ein Browser schon. Fremde Seiten kommen nicht an den Server.
+    const origin = req.headers.origin;
+    if (origin && webOrigins.length && !webOrigins.includes(origin)) {
+      ws.on('error', () => {});
+      return ws.close(4007, 'origin');
     }
     let s = null;
     let busy = false;

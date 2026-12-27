@@ -4,7 +4,7 @@ Freunde, Chat, Bilder und Sprach-Calls direkt in Minecraft – egal, auf welchem
 
 - `mod/` – die Fabric-Mod, eine einzige Jar für Minecraft 1.21 bis 26.4.1
 - `server/` – der Server, über den Freunde, Nachrichten, Bilder und Calls laufen
-- `web/` – dieselbe Mod als Website, für den Browser am Handy oder am zweiten Rechner
+Die Website dazu liegt im eigenen Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOCIALS_web) und läuft auf Vercel.
 
 ## 1. Server starten
 
@@ -25,7 +25,7 @@ docker compose logs socials | grep Adresse
 
 Sie sieht so aus: `94.75.223.102:6466#YatUN8ZH…`. Der Teil hinter dem `#` ist der Fingerabdruck des Servers. Die Mod verbindet sich nur mit genau diesem Server. Der Fingerabdruck ist nicht geheim.
 
-Dasselbe `docker compose` startet auch die Website. Trag dafür in `server/docker-compose.yml` unter `web` deine Adresse bei `DOMAIN` ein und lass sie im DNS auf den Server zeigen. Caddy holt das Zertifikat dann von selbst. Brauchst du die Website nicht, lösch den Abschnitt `web` – die Mod läuft genauso weiter.
+Dasselbe `docker compose` startet auch Caddy. Das gibt dem Server eine zweite Adresse mit einem Zertifikat, dem jeder Browser traut – die Mod braucht sie nicht, die Website schon. Trag dafür in `server/docker-compose.yml` unter `proxy` deine Adresse bei `DOMAIN` ein und lass sie im DNS auf den Server zeigen. Caddy holt das Zertifikat selbst. Brauchst du die Website nicht, lösch den Abschnitt `proxy` – die Mod läuft genauso weiter.
 
 **Sichere das Docker-Volume `data`.** Geht der Serverschlüssel darin verloren, ändert sich der Fingerabdruck und alle brauchen eine neue Adresse.
 
@@ -55,7 +55,14 @@ Alle Tasten lassen sich im Fenster unter *Einstellungen → Tasten* ändern, gen
 
 ## Die Website
 
-Unter deiner Adresse (voreingestellt `socials.codeflash.eu`) läuft dieselbe Mod im Browser: Freunde, Chat, Bilder und Calls. Sie ist kein eigenes Konto, sondern ein weiteres Gerät für dasselbe.
+Im Repo [NaviraSOCIALS_web](https://github.com/allgame5/NaviraSOCIALS_web) liegt dieselbe Mod als Website: Freunde, Chat, Bilder und Calls im Browser. Sie läuft auf Vercel und ist kein eigenes Konto, sondern ein weiteres Gerät für dasselbe.
+
+Damit der Browser den Server erreicht, braucht es zwei Einträge:
+
+- auf Vercel `VITE_SERVER` = `https://api.socials.codeflash.eu`, also die Adresse aus dem `proxy`-Abschnitt
+- hier in `docker-compose.yml` `WEB_ORIGIN` = die Adresse der Website, zum Beispiel `https://socials.codeflash.eu`
+
+Ohne `WEB_ORIGIN` lässt der Server keinen Browser heran. Mehrere Adressen trennst du mit Komma, etwa für die Vorschau-Adressen von Vercel.
 
 **So verbindest du sie:**
 
@@ -82,15 +89,7 @@ TLS=0 npm start
 
 Trag dann in den Einstellungen der Mod `localhost:8080` als Serveradresse ein. Für Tests mit mehreren Entwickler-Accounts gibt es `ALLOW_OFFLINE=1`. **Nie öffentlich verwenden**: Damit kann sich jeder als jeder ausgeben.
 
-Die Website dazu:
-
-```
-cd web
-npm install
-npm run dev
-```
-
-Sie läuft dann auf `http://localhost:5173` und spricht mit dem Server nebenan. `npm test` prüft, ob ihre Verschlüsselung noch genau zu der der Mod passt.
+Die Website dazu startest du in ihrem eigenen Repo mit `npm run dev`; sie spricht dann mit dem Server nebenan.
 
 ## Sicherheit
 
@@ -113,13 +112,6 @@ Sie läuft dann auf `http://localhost:5173` und spricht mit dem Server nebenan. 
 Die Akzentfarbe änderst du unter *Einstellungen → Allgemein*.
 
 Die Schrift Rubik steht unter der SIL Open Font License (`mod/Rubik-LICENSE.txt`).
-
-## Aufbau der Website
-
-- `web/src/lib/crypto.ts` – dieselbe Verschlüsselung wie in der Mod, nachgebaut mit der WebCrypto des Browsers
-- `web/src/lib/client.ts` – die Verbindung zum Server, das Gegenstück zu `SocialClient.java`
-- `web/src/lib/voice.ts` und `adpcm.ts` – Mikrofon und Ton, 16 kHz in 20-ms-Blöcken wie in der Mod
-- `web/test/` – prüft die Verschlüsselung gegen Werte, die der echte Java-Code erzeugt hat
 
 ## Aufbau der Mod
 

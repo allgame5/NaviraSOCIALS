@@ -6,11 +6,13 @@ const dataDir = process.env.DATA_DIR || './data';
 const offline = process.env.ALLOW_OFFLINE === '1';
 // Hinter einem eigenen Proxy (Caddy) steht die echte Adresse des Besuchers in x-forwarded-for.
 const trustProxy = process.env.TRUST_PROXY === '1';
+// Adressen, unter denen die Website läuft, durch Komma getrennt. Leer: nur dieselbe Adresse wie der Server.
+const webOrigins = (process.env.WEB_ORIGIN || '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
 // TLS=0 nur lokal oder hinter einem eigenen HTTPS-Proxy.
 const { tls, pin } = process.env.TLS === '0' ? { tls: null, pin: '' } : loadTls(dataDir);
 
 const app = createApp({
-  dataDir, offline, tls, pin, trustProxy,
+  dataDir, offline, tls, pin, trustProxy, webOrigins,
   imageDays: Number(process.env.IMAGE_DAYS || 30),
   maxImageBytes: Number(process.env.MAX_IMAGE_MB || 3) * 1024 * 1024,
 });

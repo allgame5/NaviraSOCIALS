@@ -1,0 +1,11 @@
+# Gibt dem Server eine Adresse mit gültigem Zertifikat, damit der Browser ihn erreicht.
+# Die Website selbst liegt woanders (Vercel). DOMAIN steht in docker-compose.yml.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy https://socials:8080 {
+		transport http {
+			# Der Server nebenan hat sein eigenes Zertifikat, das nur die Mod prüft.
+			tls_insecure_skip_verify
+		}
+	}
+}
