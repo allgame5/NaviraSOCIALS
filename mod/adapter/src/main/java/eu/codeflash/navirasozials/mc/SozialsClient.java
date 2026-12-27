@@ -93,7 +93,7 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
 			if (screen instanceof SozialsScreen) return;
 			if (screen instanceof TitleScreen || screen instanceof PauseScreen) {
-				Button button = Button.builder(Component.literal("Sozials"), b -> open()).bounds(6, 6, 60, 20).build();
+				Button button = Button.builder(Component.literal("Sozials"), b -> open()).bounds(w - 52, 4, 48, 16).build();
 				//#if MC >= 260000
 				Screens.getWidgets(screen).add(button);
 				//#else
@@ -270,6 +270,8 @@ public final class SozialsClient implements ClientModInitializer, Platform {
 	private void overlay(net.minecraft.client.gui.GuiGraphics g, int mx, int my) {
 	//#endif
 		if (sozials == null) return;
+		// In diesen Menüs sitzt oben rechts unser Knopf; Hinweise rücken darunter.
+		sozials.overlay.top = screen() instanceof TitleScreen || screen() instanceof PauseScreen ? 24 : 6;
 		Surface s = sozials.overlay.frame(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScale(), mx, my);
 		if (s == null) return;
 		overlay.draw(g, s);

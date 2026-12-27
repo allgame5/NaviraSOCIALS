@@ -40,11 +40,14 @@ public final class Overlay {
 	}
 
 	private static final int WIDTH_ALL = WIDTH + 18;
-	private static final int HEIGHT = 190;
+	private static final int HEIGHT = 208;
 	private final Surface surface = new Surface();
 	private long lastDraw;
 	private int lastHover;
 	private int left;
+	/** Abstand vom oberen Rand. */
+	public int top = 6;
+	private int lastTop;
 
 	/** Bild für oben rechts oder null, wenn es nichts zu zeigen gibt. mx/my = -1: keine Maus (im Spiel). */
 	public Surface frame(int guiWidth, double guiScale, int mx, int my) {
@@ -59,11 +62,12 @@ public final class Overlay {
 		int x = mx < 0 ? -1 : mx - left;
 		int hover = hits.at(x, my);
 		boolean moving = toasts.stream().anyMatch(t -> now - t.at < 260 || SHOW_MS - (now - t.at) < 260);
-		if (surface.version != 0 && surface.x == left && hover == lastHover && now - lastDraw < (moving ? 25 : 150)) return surface;
+		if (surface.version != 0 && surface.x == left && top == lastTop && hover == lastHover && now - lastDraw < (moving ? 25 : 150)) return surface;
 		lastDraw = now;
 		hits.begin(x, my);
 		Canvas g = surface.begin(0, 0, WIDTH_ALL, HEIGHT, guiScale);
-		int y = 6;
+		int y = top;
+		lastTop = top;
 		if (call != null) y = call(g, call, y, x, my);
 		toasts(g, y);
 		g.close();
