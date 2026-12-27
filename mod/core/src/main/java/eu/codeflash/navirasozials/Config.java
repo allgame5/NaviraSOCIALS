@@ -19,8 +19,8 @@ public final class Config {
 	public boolean notifications = true;
 	/** Töne für Nachrichten, Anfragen und Klingeln. */
 	public boolean sounds = true;
-	/** Akzentfarbe: violet, blue, pink, coral, green. */
-	public String accent = "violet";
+	/** Akzentfarbe: navira, violet, pink, coral, green. */
+	public String color = "navira";
 	/** Größe des Fensters: small, medium, large. */
 	public String windowSize = "medium";
 	public boolean pushToTalk = false;
@@ -43,7 +43,7 @@ public final class Config {
 					// Von Hand auf null gesetzte Werte dürfen nicht zum Absturz führen.
 					Config standard = new Config();
 					if (c.server == null) c.server = standard.server;
-					if (c.accent == null) c.accent = standard.accent;
+					if (c.color == null) c.color = standard.color;
 					if (c.windowSize == null) c.windowSize = standard.windowSize;
 					if (c.microphone == null) c.microphone = standard.microphone;
 					if (c.speaker == null) c.speaker = standard.speaker;

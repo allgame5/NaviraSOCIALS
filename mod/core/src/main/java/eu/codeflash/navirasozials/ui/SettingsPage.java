@@ -71,8 +71,8 @@ final class SettingsPage {
 		int y = v.py + 38;
 		for (String[] c : CATEGORIES) {
 			boolean active = c[0].equals(category);
-			if (active) Ui.round(g, x - 4, y, w + 8, 25, 11, Ui.alpha(Ui.ACCENT, 0x2A));
-			else if (v.hits.hover(x - 4, y, w + 8, 25)) Ui.round(g, x - 4, y, w + 8, 25, 11, Ui.CARD);
+			if (active) Ui.round(g, x - 4, y, w + 8, 25, 6, Ui.alpha(Ui.ACCENT, 0x2A));
+			else if (v.hits.hover(x - 4, y, w + 8, 25)) Ui.round(g, x - 4, y, w + 8, 25, 6, Ui.CARD);
 			Ui.icon(g, c[1], x + 4, y + 6, 13, active ? Ui.ACCENT : Ui.MUTED);
 			Ui.text(g, active ? Ui.Type.BOLD : Ui.Type.REGULAR, Ui.fit(Ui.Type.BOLD, v.tr("settings.cat." + c[0]), w - 26), x + 24, y + 12.5f, active ? Ui.TEXT : Ui.SOFT);
 			v.hits.add(x - 4, y, w + 8, 25, () -> {
@@ -147,12 +147,12 @@ final class SettingsPage {
 		int h = row(g, "size", x, y, w, 0, 26);
 		int bw = (w - 16) / 3;
 		int by = y + h - 25;
-		Ui.round(g, x + 8, by, bw * 3, 19, 10, Ui.FIELD);
+		Ui.round(g, x + 8, by, bw * 3, 19, 5, Ui.FIELD);
 		int i = 0;
 		for (String size : new String[] {"small", "medium", "large"}) {
 			int bx = x + 8 + i++ * bw;
 			boolean active = size.equals(config.windowSize);
-			if (active) Ui.accent(g, bx + 2, by + 2, bw - 4, 15, 8);
+			if (active) Ui.accent(g, bx + 2, by + 2, bw - 4, 15, 4);
 			Ui.centered(g, Ui.Type.SMALL_BOLD, v.tr("settings.size." + size), bx + bw / 2f, by + 9.5f, active ? Ui.ON_ACCENT : Ui.SOFT);
 			v.hits.add(bx, by, bw, 19, () -> {
 				config.windowSize = size;
@@ -168,12 +168,12 @@ final class SettingsPage {
 		int bx = x + w - 6 - Ui.THEMES.length * 19;
 		int by = y + h / 2 - 8;
 		for (String t : Ui.THEMES) {
-			boolean on = t.equals(config.accent);
+			boolean on = t.equals(config.color);
 			if (on) g.dot(bx, by, 16, 0xFFFFFFFF);
 			g.dot(bx + 1.5, by + 1.5, 13, Ui.CARD);
 			g.dot(bx + 3, by + 3, 10, Ui.themeColor(t));
 			v.hits.add(bx, by, 16, 16, () -> {
-				config.accent = t;
+				config.color = t;
 				config.save();
 			});
 			bx += 19;

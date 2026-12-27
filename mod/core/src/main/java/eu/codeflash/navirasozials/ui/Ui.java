@@ -16,25 +16,27 @@ import java.util.Map;
 
 /** Farben, Schrift, runde Flächen und Icons – alles, was das Aussehen bestimmt. */
 public final class Ui {
-	// Neutrales Graphit; Farbe bringt nur der Akzent hinein.
-	static final int BG = 0xFF0C0D11;
-	static final int PANEL = 0xFF13151B;
-	static final int CONTENT = 0xFF171921;
-	static final int CARD = 0xFF1F222C;
-	static final int CARD_HOVER = 0xFF2A2E3A;
-	static final int FIELD = 0xFF0F1015;
-	static final int LINE = 0x12FFFFFF;
-	static final int TEXT = 0xFFF2F3F7;
-	static final int SOFT = 0xFFC3C6D1;
-	static final int MUTED = 0xFF7F8494;
-	static final int ONLINE = 0xFF3DD68C;
-	static final int DANGER = 0xFFF0506E;
+	// Die Farben von NaviraMENUS und navira.codeflash.eu.
+	static final int BG = 0xE60B0E14;
+	static final int PANEL = 0xB0141924;
+	static final int CONTENT = 0x8C141924;
+	static final int CARD = 0xF01F2533;
+	static final int CARD_HOVER = 0xF8323C55;
+	static final int FIELD = 0xF00E121B;
+	static final int LINE = 0x1AFFFFFF;
+	static final int TEXT = 0xFFEEF2FA;
+	static final int SOFT = 0xFFC9D2E6;
+	static final int MUTED = 0xFF8791A8;
+	static final int ONLINE = 0xFF58D39B;
+	static final int DANGER = 0xFFFF7A7A;
+	/** Deckende Farbe hinter Köpfen in der Liste. */
+	static final int LIST = 0xFF121721;
 
 	/** Wählbare Akzentfarben: Name, Verlauf von, bis, Schrift darauf. */
-	static final String[] THEMES = {"violet", "blue", "pink", "coral", "green"};
+	static final String[] THEMES = {"navira", "violet", "pink", "coral", "green"};
 	private static final int[][] COLORS = {
+		{0xFF3D7DFA, 0xFF2F6FED, 0xFFFFFFFF},
 		{0xFF6D5DFC, 0xFF9B66F7, 0xFFFFFFFF},
-		{0xFF2F7CF6, 0xFF22A7F0, 0xFFFFFFFF},
 		{0xFFE8458B, 0xFFF26B9D, 0xFFFFFFFF},
 		{0xFFFF8A5B, 0xFFFF6680, 0xFF26100C},
 		{0xFF2FD183, 0xFF35D6B0, 0xFF062015}};
@@ -61,8 +63,8 @@ public final class Ui {
 	static final int NONE = 0;
 
 	private static final FontRenderContext METRICS = new FontRenderContext(null, true, true);
-	private static final Font BASE = load("dmsans_regular");
-	private static final Font BASE_BOLD = load("dmsans_bold");
+	private static final Font BASE = load("rubik");
+	private static final Font BASE_BOLD = load("rubik").deriveFont(Font.BOLD);
 	private static final Map<String, BufferedImage> ICONS = new HashMap<>();
 
 	private Ui() {}
@@ -161,9 +163,15 @@ public final class Ui {
 		g.gradient(x, y, w, h, r, ACCENT, ACCENT_2, true);
 	}
 
-	/** Flache Karte ohne Rand. */
+	/** Glaskarte wie die Kacheln im Navira-Menü: feiner Rand, oben etwas Licht. */
 	static void card(Canvas g, int x, int y, int w, int h, int color) {
-		round(g, x, y, w, h, 10, color);
+		round(g, x, y, w, h, 6, color);
+		rim(g, x, y, w, h, 6);
+	}
+
+	static void rim(Canvas g, int x, int y, int w, int h, int r) {
+		g.border(x, y, w, h, r, 0x1CFFFFFF);
+		g.fill(x + r, y, x + w - r, y + 1, 0x0EFFFFFF);
 	}
 
 	/** Kleine Zahl im Akzent-Verlauf; x ist die rechte Kante. */
@@ -185,9 +193,23 @@ public final class Ui {
 		g.image(ICONS.computeIfAbsent(name + "|" + color + "|" + px, k -> tinted(name, color, px)), x, y, size, size, true);
 	}
 
+	/** Das Navira-Zeichen in seinen eigenen Farben. */
+	static void logo(Canvas g, int x, int y, int size) {
+		int px = g.pixels(size);
+		g.image(ICONS.computeIfAbsent("logo|" + px, k -> scaled("/assets/navirasozials/icon.png", px)), x, y, size, size, true);
+	}
+
 	private static BufferedImage tinted(String name, int color, int px) {
+		BufferedImage out = scaled("/assets/navirasozials/textures/gui/" + name + ".png", px);
+		for (int y = 0; y < px; y++) {
+			for (int x = 0; x < px; x++) out.setRGB(x, y, out.getRGB(x, y) & 0xFF000000 | color & 0xFFFFFF);
+		}
+		return out;
+	}
+
+	private static BufferedImage scaled(String path, int px) {
 		BufferedImage src;
-		try (InputStream in = Ui.class.getResourceAsStream("/assets/navirasozials/textures/gui/" + name + ".png")) {
+		try (InputStream in = Ui.class.getResourceAsStream(path)) {
 			src = ImageIO.read(in);
 		} catch (IOException e) {
 			throw new IllegalStateException(e);
@@ -197,9 +219,6 @@ public final class Ui {
 		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
 		g.drawImage(src, 0, 0, px, px, null);
 		g.dispose();
-		for (int y = 0; y < px; y++) {
-			for (int x = 0; x < px; x++) out.setRGB(x, y, out.getRGB(x, y) & 0xFF000000 | color & 0xFFFFFF);
-		}
 		return out;
 	}
 }

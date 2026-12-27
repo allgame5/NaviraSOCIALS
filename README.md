@@ -80,7 +80,7 @@ Trag dann in den Einstellungen der Mod `localhost:8080` als Serveradresse ein. F
 
 Die Akzentfarbe änderst du unter *Einstellungen → Allgemein*.
 
-Die Schrift DM Sans steht unter der SIL Open Font License (`mod/DM-Sans-LICENSE.txt`).
+Die Schrift Rubik steht unter der SIL Open Font License (`mod/Rubik-LICENSE.txt`).
 
 ## Aufbau der Mod
 

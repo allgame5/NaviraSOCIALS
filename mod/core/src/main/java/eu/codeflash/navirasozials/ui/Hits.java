@@ -66,7 +66,7 @@ final class Hits {
 	/** Knopf mit Icon. ACCENT wird als Verlauf gezeichnet, NONE erst beim Darüberfahren sichtbar. */
 	void button(Canvas g, String icon, int x, int y, int size, int back, int fore, Runnable action) {
 		boolean hover = hover(x, y, size, size);
-		face(g, x, y, size, size, size / 2, back, hover);
+		face(g, x, y, size, size, Math.round(size * 0.28f), back, hover);
 		int s = Math.round(size * 0.58f);
 		if ((size - s) % 2 != 0) s++;
 		Ui.icon(g, icon, x + (size - s) / 2, y + (size - s) / 2, s, hover && back == Ui.NONE ? Ui.TEXT : fore);
@@ -74,7 +74,7 @@ final class Hits {
 	}
 
 	void textButton(Canvas g, String label, int x, int y, int w, int h, int back, int fore, Runnable action) {
-		face(g, x, y, w, h, h / 2, back, hover(x, y, w, h));
+		face(g, x, y, w, h, 5, back, hover(x, y, w, h));
 		Ui.centered(g, Ui.Type.BOLD, Ui.fit(Ui.Type.BOLD, label, w - 8), x + w / 2f, y + h / 2f, fore);
 		add(x, y, w, h, action);
 	}

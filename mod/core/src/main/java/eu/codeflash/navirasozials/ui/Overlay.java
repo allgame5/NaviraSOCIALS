@@ -89,8 +89,9 @@ public final class Overlay {
 		w += 30;
 		int h = 10 + lines.size() * 10;
 		int x = cx - w / 2;
-		g.shadow(x, top, w, h, 10, 7, 30);
-		Ui.round(g, x, top, w, h, 10, Ui.CARD_HOVER);
+		g.shadow(x, top, w, h, 6, 7, 30);
+		Ui.round(g, x, top, w, h, 6, Ui.CARD_HOVER);
+		Ui.rim(g, x, top, w, h, 6);
 		g.dot(x + 10, top + 7.5, 5, Ui.ACCENT);
 		for (int i = 0; i < lines.size(); i++) Ui.text(g, Ui.Type.SMALL, lines.get(i), x + 21, top + 10 + i * 10, Ui.TEXT);
 	}
@@ -118,9 +119,9 @@ public final class Overlay {
 	}
 
 	private static void panel(Canvas g, int x, int y, int w, int h) {
-		g.shadow(x, y, w, h, 12, 6, 22);
-		g.gradient(x, y, w, h, 12, 0xF51B1E27, 0xF513151B, false);
-		g.border(x, y, w, h, 12, 0x1CFFFFFF);
+		g.shadow(x, y, w, h, 7, 6, 22);
+		g.gradient(x, y, w, h, 7, 0xF51F2533, 0xF5141924, false);
+		g.border(x, y, w, h, 7, 0x1CFFFFFF);
 	}
 
 	private int call(Canvas g, Call c, int y, int mx, int my) {
