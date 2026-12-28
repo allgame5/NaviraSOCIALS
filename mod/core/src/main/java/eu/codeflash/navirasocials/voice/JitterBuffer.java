@@ -4,9 +4,9 @@ import java.util.ArrayDeque;
 
 /** Gleicht ungleichmäßig eintreffende Sprachpakete aus. */
 public final class JitterBuffer {
-	private static final int START = 3;
-	private static final int MAX = 12;
-	private static final long START_WAIT_MS = 80;
+	private static final int START = 5;
+	private static final int MAX = 25;
+	private static final long START_WAIT_MS = 120;
 
 	private final ArrayDeque<short[]> queue = new ArrayDeque<>();
 	private boolean playing;

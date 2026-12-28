@@ -8,22 +8,32 @@ import javax.sound.sampled.Mixer;
 import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.TargetDataLine;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 
-/** Mikrofon und Lautsprecher während eines Calls. 16 kHz mono, 20-ms-Blöcke. */
+/**
+ * Mikrofon und Lautsprecher während eines Calls, 20-ms-Blöcke in ADPCM.
+ * Gesendet wird in 16 kHz, außer die Gegenseite meldet, dass sie 48 kHz versteht. Ältere Mods und die Website
+ * verwerfen diese Meldung einfach, deshalb bleiben Anrufe mit ihnen möglich.
+ */
 public final class VoiceEngine {
 	public static final int RATE = 16000;
 	public static final int FRAME = RATE / 50;
+	/** Gute Qualität: dreifache Abtastrate. */
+	static final int HQ_RATE = 48000;
+	static final int HQ_FRAME = HQ_RATE / 50;
+	/** „Ich verstehe 48 kHz.“ Zu kurz für ein Sprachpaket. */
+	private static final byte[] HELLO = {'H', 'Q'};
 	private static final double GATE = 260; // Lautstärke, ab der gesendet wird
 	private static final int GATE_HOLD = 20; // danach noch 400 ms offen lassen
 
 	private static final AudioFormat[] FORMATS = {
+		new AudioFormat(HQ_RATE, 16, 1, true, false),
+		new AudioFormat(HQ_RATE, 16, 2, true, false),
 		new AudioFormat(RATE, 16, 1, true, false),
-		new AudioFormat(48000, 16, 1, true, false),
-		new AudioFormat(48000, 16, 2, true, false),
 	};
 
 	private final Consumer<byte[]> sender;
@@ -54,9 +64,14 @@ public final class VoiceEngine {
 	public void receive(byte[] packet) {
 		Session s = session;
 		if (s == null) return;
-		short[] pcm = Adpcm.decode(packet, FRAME);
+		if (Arrays.equals(packet, HELLO)) {
+			s.peerHq = true;
+			return;
+		}
+		short[] pcm = Adpcm.decode(packet, packet.length == Adpcm.HEADER + HQ_FRAME / 2 ? HQ_FRAME : FRAME);
 		if (pcm == null) return;
-		s.jitter.push(pcm);
+		s.jitter.push(pcm.length == HQ_FRAME ? pcm : upsample(pcm, s.lastSample));
+		s.lastSample = pcm[pcm.length - 1];
 		s.lastHeard = System.currentTimeMillis();
 	}
 
@@ -125,37 +140,60 @@ public final class VoiceEngine {
 
 	// ---------------------------------------------------------------- Umrechnung
 
+	/** Aufnahme des Geräts als 20-ms-Block in 48 kHz mono. */
 	static short[] toFrame(byte[] raw, AudioFormat f) {
 		int ch = f.getChannels();
-		int step = (int) f.getSampleRate() / RATE * ch;
-		short[] out = new short[FRAME];
-		for (int i = 0; i < FRAME; i++) {
+		int samples = (int) f.getSampleRate() / 50;
+		short[] in = new short[samples];
+		for (int i = 0; i < samples; i++) {
 			int sum = 0;
-			for (int k = 0; k < step; k++) {
-				int p = (i * step + k) * 2;
+			for (int c = 0; c < ch; c++) {
+				int p = (i * ch + c) * 2;
 				sum += (short) ((raw[p] & 0xff) | (raw[p + 1] << 8));
 			}
-			out[i] = (short) (sum / step);
+			in[i] = (short) (sum / ch);
+		}
+		return samples == HQ_FRAME ? in : upsample(in, in[0]);
+	}
+
+	/** 16 kHz auf 48 kHz, mit geraden Linien zwischen den Werten. */
+	static short[] upsample(short[] in, short previous) {
+		int up = HQ_RATE / RATE;
+		short[] out = new short[in.length * up];
+		int last = previous;
+		for (int i = 0; i < in.length; i++) {
+			for (int k = 1; k <= up; k++) out[i * up + k - 1] = (short) (last + (in[i] - last) * k / up);
+			last = in[i];
 		}
 		return out;
 	}
 
+	/** 48 kHz auf 16 kHz: Mittelwert aus je drei Werten. */
+	static short[] downsample(short[] in) {
+		int down = HQ_RATE / RATE;
+		short[] out = new short[in.length / down];
+		for (int i = 0; i < out.length; i++) {
+			int sum = 0;
+			for (int k = 0; k < down; k++) sum += in[i * down + k];
+			out[i] = (short) (sum / down);
+		}
+		return out;
+	}
+
+	/** Ein 20-ms-Block (16 oder 48 kHz) im Format des Lautsprechers. */
 	static byte[] fromFrame(short[] pcm, AudioFormat f, double volume, short previous) {
 		int ch = f.getChannels();
-		int up = (int) f.getSampleRate() / RATE;
-		byte[] out = new byte[FRAME * up * ch * 2];
+		int samples = (int) f.getSampleRate() / 50;
+		if (samples > pcm.length) pcm = upsample(pcm, previous);
+		else if (samples < pcm.length) pcm = downsample(pcm);
+		byte[] out = new byte[pcm.length * ch * 2];
 		int p = 0;
-		double last = previous;
 		for (short s : pcm) {
-			for (int k = 1; k <= up; k++) {
-				double v = (last + (s - last) * k / up) * volume;
-				int o = (int) Math.max(-32768, Math.min(32767, v));
-				for (int c = 0; c < ch; c++) {
-					out[p++] = (byte) o;
-					out[p++] = (byte) (o >> 8);
-				}
+			int o = (int) Math.max(-32768, Math.min(32767, s * volume));
+			for (int c = 0; c < ch; c++) {
+				out[p++] = (byte) o;
+				out[p++] = (byte) (o >> 8);
 			}
-			last = s;
 		}
 		return out;
 	}
@@ -173,6 +211,9 @@ public final class VoiceEngine {
 		volatile boolean running = true;
 		volatile long lastHeard;
 		volatile long lastSent;
+		/** Die Gegenseite versteht 48 kHz. */
+		volatile boolean peerHq;
+		short lastSample;
 		private final Thread in;
 		private final Thread out;
 
@@ -188,6 +229,11 @@ public final class VoiceEngine {
 			return t;
 		}
 
+		/** Mikrofon- und Ton-Thread senden beide, die Paketnummern müssen in Reihenfolge bleiben. */
+		private synchronized void send(byte[] packet) {
+			if (running) sender.accept(packet);
+		}
+
 		void stop() {
 			running = false;
 			in.interrupt();
@@ -199,7 +245,7 @@ public final class VoiceEngine {
 			try {
 				line = (TargetDataLine) open(TargetDataLine.class, device);
 				AudioFormat f = line.getFormat();
-				byte[] raw = new byte[FRAME * ((int) f.getSampleRate() / RATE) * f.getFrameSize()];
+				byte[] raw = new byte[(int) f.getSampleRate() / 50 * f.getFrameSize()];
 				Adpcm codec = new Adpcm();
 				int hold = 0;
 				line.start();
@@ -222,7 +268,7 @@ public final class VoiceEngine {
 						continue;
 					}
 					lastSent = System.currentTimeMillis();
-					sender.accept(codec.encode(pcm));
+					send(codec.encode(peerHq ? pcm : downsample(pcm)));
 				}
 			} catch (InterruptedException ignored) {
 				// Call beendet
@@ -239,7 +285,13 @@ public final class VoiceEngine {
 				line = (SourceDataLine) open(SourceDataLine.class, device);
 				line.start();
 				short previous = 0;
+				long helloAt = 0;
 				while (running) {
+					long now = System.currentTimeMillis();
+					if (now - helloAt >= 1000) {
+						helloAt = now;
+						send(HELLO);
+					}
 					short[] pcm = jitter.next();
 					if (pcm == null) {
 						previous = 0;

@@ -112,7 +112,7 @@ Die Website dazu startest du in ihrem eigenen Repo mit `npm run dev`; sie sprich
 
 - **Anmeldung:** läuft über Mojang, wie bei einem normalen Minecraft-Server. Dein Access-Token geht nie an den Socials-Server.
 - **Daten auf dem Server:** Namen, Freundschaften, wer wann wem schreibt oder ihn anruft, dazu Nachrichten und Bilder in verschlüsselter Form (Bilder 30 Tage, `IMAGE_DAYS`), sowie die Liste der verbundenen Geräte. Calls werden nicht gespeichert. Wenn du den Server öffentlich für andere anbietest, brauchst du eine Datenschutzerklärung.
-- **Calls:** Es gibt keine Echo-Unterdrückung, also am besten Kopfhörer benutzen. Ein Call braucht etwa 70 kbit/s pro Richtung.
+- **Calls:** Es gibt keine Echo-Unterdrückung, also am besten Kopfhörer benutzen. Zwischen zwei Mods ab Version 1.7.0 läuft der Ton in 48 kHz und braucht etwa 220 kbit/s pro Richtung, sonst in 16 kHz mit etwa 70 kbit/s.
 - **Emojis und andere Schriften:** kommen aus der Schrift deines Systems und sind einfarbig.
 - **Sicherung:** Alles liegt im Docker-Volume `data`.
 
