@@ -179,13 +179,20 @@ jobs:
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Ergebnis von ${GITHUB_SHA::7}"
           git push -qf origin ergebnis
 
+  # Neue Versionsnummer auf main: Release anlegen, sobald jede Minecraft-Version startet. Ein vorhandenes bleibt unverändert.
   release:
     needs: [bundle, start]
-    if: startsWith(github.ref, 'refs/tags/v') && needs.bundle.result == 'success' && needs.start.result == 'success'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.bundle.result == 'success' && needs.start.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with: { name: NaviraSOCIALS, path: dist }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.jar --generate-notes --repo "$GITHUB_REPOSITORY"
+        run: |
+          tag="v$(sed -n 's/^mod_version=//p' mod/gradle.properties)"
+          gh release view "$tag" >/dev/null 2>&1 && exit 0
+          # Launcher und Instanzen suchen die Datei unter genau diesem Namen.
+          mkdir fertig && cp dist/*.jar fertig/NaviraSOCIALS.jar
+          gh release create "$tag" fertig/NaviraSOCIALS.jar --latest --target "$GITHUB_SHA" --title "NaviraSOCIALS $tag" --notes-file .github/release-notes.md

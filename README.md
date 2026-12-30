@@ -37,7 +37,7 @@ Lade den ganzen Ordner in ein GitHub-Repo hoch. Unter *Actions* passiert dann vo
 2. **Eine Jar für alle** – Kern und Adapter werden zu einer Datei. Sie liegt beim Lauf unter *Artifacts* als `NaviraSOCIALS`.
 3. **Starttest …** – jedes Minecraft wird mit dieser Jar wirklich gestartet und das Fenster geöffnet. Erst wenn das grün ist, läuft die Version sicher.
 
-Scheitert eine Version, enthält die Jar trotzdem alle anderen. Ein Tag wie `v1.3.0` legt ein Release an, wenn alle Starttests grün sind.
+Scheitert eine Version, enthält die Jar trotzdem alle anderen. Steht auf `main` eine neue `mod_version` in `mod/gradle.properties`, entsteht daraus ein Release, wenn alle Starttests grün sind. Der Text dazu steht in `.github/release-notes.md`.
 
 Die Adresse deines Servers steht in `mod/gradle.properties` (`default_server`).
 
