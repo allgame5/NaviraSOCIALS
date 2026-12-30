@@ -105,7 +105,7 @@ Die Website dazu startest du in ihrem eigenen Repo mit `npm run dev`; sie sprich
 - **Calls** bekommen jedes Mal neue Schlüssel, die nie gespeichert werden.
 - **Chats** nutzen einen dauerhaften Schlüssel pro Gerät, damit der Verlauf lesbar bleibt. Wer diese Datei stiehlt, kann also auch alte Nachrichten lesen.
 - **Sicherheitscode:** im Chat über das Menü mit den drei Punkten. Der erste Schlüssel eines Freundes wird automatisch übernommen, erst der Vergleich des Codes beweist, dass niemand dazwischen sitzt.
-- **Neuer PC:** Der Schlüssel liegt im Benutzerordner unter `.navirasocials`. Kopierst du den Ordner nicht mit, sind alte Nachrichten nicht mehr lesbar und deine Freunde müssen deinen neuen Schlüssel bestätigen. Gib den Ordner niemandem.
+- **Neuer PC:** Der Schlüssel liegt im Benutzerordner unter `.navirasocials`, verschlüsselt mit dem Geräteschlüssel aus `.navira/keys`. Mit Sync im Navira Launcher kommt er von selbst mit. Kopierst du sonst nicht beide Ordner mit, sind alte Nachrichten nicht mehr lesbar und deine Freunde müssen deinen neuen Schlüssel bestätigen. Gib den Ordner niemandem.
 - Die Verschlüsselung wurde automatisch getestet, aber nicht von externen Fachleuten geprüft.
 
 ## Gut zu wissen
@@ -116,12 +116,13 @@ Die Website dazu startest du in ihrem eigenen Repo mit `npm run dev`; sie sprich
 - **Emojis und andere Schriften:** kommen aus der Schrift deines Systems und sind einfarbig.
 - **Sicherung:** Alles liegt im Docker-Volume `data`.
 
-Die Akzentfarbe änderst du unter *Einstellungen → Allgemein*.
+Das Design änderst du unter *Einstellungen → Allgemein*. Es gilt auch für NaviraMENUS und den Launcher.
 
 Die Schrift Rubik steht unter der SIL Open Font License (`mod/Rubik-LICENSE.txt`).
 
 ## Aufbau der Mod
 
-- `mod/core` – Oberfläche, Chat, Verschlüsselung und Ton. Kennt Minecraft nicht.
+- [NaviraCORE](https://github.com/allgame5/NaviraCORE) – die Core-Mod für Einstellungen, Design und Schlüssel. Der Build holt ihr Release (`core_version` in `mod/gradle.properties`) und packt es in die Jar.
+- `mod/core` – Oberfläche, Chat und Ton. Kennt Minecraft nicht.
 - `mod/adapter` – die Dateien, die den Kern mit Minecraft und Mod Menu verbinden. Unterschiede stehen in Zeilen wie `//#if MC >= 260000`.
 - `mod/versions.json` – die unterstützten Versionen. Für eine neue Minecraft-Version kommt hier eine Zeile dazu.

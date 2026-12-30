@@ -11,9 +11,6 @@ import eu.codeflash.navirasocials.ui.SocialView;
 import eu.codeflash.navirasocials.voice.Chime;
 import eu.codeflash.navirasocials.voice.VoiceEngine;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 /** Die Mod ohne Minecraft: verbindet Oberfläche, Netzwerk und Ton. */
 public final class Socials implements SocialClient.Listener {
 	private final Texts texts = new Texts();
@@ -47,17 +44,9 @@ public final class Socials implements SocialClient.Listener {
 			public void joinMojang(String serverId) throws Exception {
 				Mojang.join(platform.accessToken(), platform.playerId(), serverId);
 			}
-		}, this, keyFolder());
+		}, this);
 		voice = new VoiceEngine(client::sendVoice, () -> !muted && (!config.pushToTalk || talkKeyDown),
 			() -> config.volume / 100.0, what -> platform.execute(() -> overlay.toast(tr("title.voice"), tr("error." + what))));
-	}
-
-	/** Vor der Umbenennung hieß der Ordner .navirasozials. Wer ihn hat, behält seinen Schlüssel und seinen Verlauf. */
-	private static Path keyFolder() {
-		Path home = Path.of(System.getProperty("user.home"));
-		Path now = home.resolve(".navirasocials");
-		Path before = home.resolve(".navirasozials");
-		return !Files.exists(now) && Files.exists(before) ? before : now;
 	}
 
 	public String tr(String key, Object... args) {
@@ -76,6 +65,7 @@ public final class Socials implements SocialClient.Listener {
 	/** 20-mal pro Sekunde auf dem Hauptthread. */
 	public void tick(boolean talkKey) {
 		talkKeyDown = talkKey;
+		if (ticks % 40 == 0) config.refresh();
 		if (ticks++ % 20 == 0) {
 			client.checkAlive();
 			client.setStatus(platform.activity(), config.shareServer ? platform.serverAddress() : "");

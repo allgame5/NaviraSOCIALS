@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import eu.codeflash.naviracore.NaviraCore;
+import eu.codeflash.naviracore.crypto.Crypto;
+import eu.codeflash.naviracore.crypto.MessageKeys;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -60,12 +63,11 @@ public final class SocialClient {
 	private final Executor main;
 	private final Identity identity;
 	private final Listener listener;
-	private final java.nio.file.Path keyDir;
 	private final Executor httpThreads = Executors.newCachedThreadPool(r -> daemon(r, "NaviraSOCIALS-HTTP"));
 	private volatile HttpClient http;
 	private volatile String pin = "";
-	private Vault vault;
-	private volatile Vault.CallCipher cipher;
+	private MessageKeys vault;
+	private volatile MessageKeys.CallCipher cipher;
 	private java.security.KeyPair callKeys;
 	private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "NaviraSOCIALS-Netz"));
 
@@ -95,9 +97,7 @@ public final class SocialClient {
 	private volatile Link link;
 	private volatile String token = "";
 
-	/** keyDir: Ordner für die Schlüssel, darin ein Unterordner je Account. */
-	public SocialClient(Executor main, Identity identity, Listener listener, java.nio.file.Path keyDir) {
-		this.keyDir = keyDir;
+	public SocialClient(Executor main, Identity identity, Listener listener) {
 		this.main = main;
 		this.identity = identity;
 		this.listener = listener;
@@ -160,7 +160,7 @@ public final class SocialClient {
 		}
 		if (vault == null) {
 			try {
-				vault = new Vault(keyDir.resolve(identity.id()));
+				vault = NaviraCore.messageKeys(identity.id());
 			} catch (IOException e) {
 				state = State.NO_KEY;
 				return;
@@ -283,7 +283,7 @@ public final class SocialClient {
 	public void acceptPairing(PairAsk ask) {
 		pairAsk = null;
 		try {
-			Vault.Handover h = vault.handover(ask.key());
+			MessageKeys.Handover h = vault.handover(ask.key());
 			send(msg("pair.accept", "code", ask.code(), "box", h.box(), "eph", h.key()));
 		} catch (GeneralSecurityException | RuntimeException e) {
 			listener.onError("crypto", "");
@@ -381,7 +381,7 @@ public final class SocialClient {
 	public void startCall(String to) {
 		if (call != null || secureFriend(to) == null) return;
 		callKeys = Crypto.newKeyPair();
-		send(msg("call.start", "to", to, "k", Vault.b64(Crypto.raw(callKeys.getPublic()))));
+		send(msg("call.start", "to", to, "k", Crypto.b64(Crypto.raw(callKeys.getPublic()))));
 	}
 
 	public void acceptCall() {
@@ -391,7 +391,7 @@ public final class SocialClient {
 		call.fresh = Crypto.newKeyPair();
 		try {
 			cipher = vault.call(call.id, f.id, myId, false, f.key, call.fresh, call.theirFresh);
-			send(msg("call.accept", "call", call.id, "k", Vault.b64(Crypto.raw(call.fresh.getPublic()))));
+			send(msg("call.accept", "call", call.id, "k", Crypto.b64(Crypto.raw(call.fresh.getPublic()))));
 		} catch (GeneralSecurityException | RuntimeException e) {
 			listener.onError("crypto", "");
 			endCall();
@@ -405,7 +405,7 @@ public final class SocialClient {
 	/** Von jedem Thread aus erlaubt. */
 	public void sendVoice(byte[] packet) {
 		Link l = link;
-		Vault.CallCipher c = cipher;
+		MessageKeys.CallCipher c = cipher;
 		if (l == null || c == null) return;
 		try {
 			l.voice(c.seal(packet));
@@ -445,7 +445,7 @@ public final class SocialClient {
 		}
 		return http.sendAsync(request("/images").POST(HttpRequest.BodyPublishers.ofByteArray(data)).build(), HttpResponse.BodyHandlers.ofString())
 			.thenApply(r -> {
-				if (r.statusCode() == 201) return new ImageRef(str(JsonParser.parseString(r.body()).getAsJsonObject(), "id"), Vault.b64(key));
+				if (r.statusCode() == 201) return new ImageRef(str(JsonParser.parseString(r.body()).getAsJsonObject(), "id"), Crypto.b64(key));
 				// 413 kann auch von einem Proxy davor kommen, dann ist die Antwort kein JSON.
 				throw new IllegalStateException(r.statusCode() == 413 ? "too_large" : r.statusCode() == 429 ? "slow_down" : r.statusCode() == 507 ? "quota" : "image_failed");
 			});
@@ -457,7 +457,7 @@ public final class SocialClient {
 			.thenApply(r -> {
 				if (r.statusCode() != 200) throw new IllegalStateException("HTTP " + r.statusCode());
 				try {
-					return Crypto.open(Vault.unb64(key), IMAGE_AAD, r.body());
+					return Crypto.open(Crypto.unb64(key), IMAGE_AAD, r.body());
 				} catch (GeneralSecurityException e) {
 					throw new IllegalStateException(e);
 				}
@@ -522,7 +522,7 @@ public final class SocialClient {
 		String from = str(o, "from");
 		String to = str(o, "to");
 		String image = str(o, "image");
-		Vault.Opened m = vault.open(myId, from, to, image, str(o, "box"));
+		MessageKeys.Opened m = vault.open(myId, from, to, image, str(o, "box"));
 		if (m == null) return new ChatMessage(id, from, to, "", "", "", num(o, "at"), true);
 		if (!c.seen.add(m.uid())) return null;
 		return new ChatMessage(id, from, to, m.text(), image, m.imageKey(), num(o, "at"), false);
@@ -756,7 +756,7 @@ public final class SocialClient {
 			if (last) {
 				byte[] packet = bin.toByteArray();
 				bin.reset();
-				Vault.CallCipher c = cipher;
+				MessageKeys.CallCipher c = cipher;
 				byte[] pcm = link == this && c != null ? c.open(packet) : null;
 				if (pcm != null) listener.onVoice(pcm);
 			}

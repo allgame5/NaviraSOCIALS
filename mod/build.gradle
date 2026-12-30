@@ -10,7 +10,18 @@ plugins {
 allprojects {
 	group = 'eu.codeflash'
 	version = project.mod_version
+	repositories {
+		ivy {
+			url = 'https://github.com/allgame5'
+			patternLayout { artifact '[module]/releases/download/v[revision]/[module].jar' }
+			metadataSources { artifact() }
+			content { includeGroup 'navira' }
+		}
+	}
 }
+
+configurations { naviraCore }
+dependencies { naviraCore "navira:NaviraCORE:${core_version}" }
 
 // Packt den Kern und alle fertigen Adapter aus dem Ordner „adapters“ in eine einzige Jar.
 tasks.register('bundle', Jar) {
@@ -22,13 +33,18 @@ tasks.register('bundle', Jar) {
 	inputs.files(adapters)
 	from({ zipTree(project(':core').tasks.named('jar').get().archiveFile) }) { exclude 'META-INF/MANIFEST.MF', 'fabric.mod.json' }
 	from(adapters) { into 'META-INF/jars' }
+	// NaviraCORE steckt mit drin. Bringen mehrere Mods sie mit, lädt Fabric nur die neueste.
+	from(configurations.naviraCore) {
+		into 'META-INF/jars'
+		rename { 'NaviraCORE.jar' }
+	}
 	def meta = layout.buildDirectory.file('bundle/fabric.mod.json')
 	from(meta)
 	doFirst {
 		if (adapters.empty) throw new GradleException('Kein Adapter im Ordner „adapters“ gefunden.')
 		def core = zipTree(project(':core').tasks.named('jar').get().archiveFile).matching { include 'fabric.mod.json' }.singleFile
 		def json = new JsonSlurper().parse(core)
-		json.jars = adapters.files*.name.sort().collect { [file: "META-INF/jars/$it".toString()] }
+		json.jars = (adapters.files*.name.sort() + 'NaviraCORE.jar').collect { [file: "META-INF/jars/$it".toString()] }
 		meta.get().asFile.parentFile.mkdirs()
 		meta.get().asFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(json)), 'UTF-8')
 	}

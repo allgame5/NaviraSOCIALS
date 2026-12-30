@@ -32,14 +32,14 @@ public final class Ui {
 	/** Deckende Farbe hinter Köpfen in der Liste. */
 	static final int LIST = 0xFF121721;
 
-	/** Wählbare Akzentfarben: Name, Verlauf von, bis, Schrift darauf. */
-	static final String[] THEMES = {"navira", "violet", "pink", "coral", "green"};
+	/** Designs für Launcher und alle Navira-Mods: Name, Verlauf von, bis, Schrift darauf. Dieselben wie in NaviraMENUS (Theme). */
+	static final String[] THEMES = {"winter", "autumn", "bamboo", "coral", "city"};
 	private static final int[][] COLORS = {
 		{0xFF3D7DFA, 0xFF2F6FED, 0xFFFFFFFF},
-		{0xFF6D5DFC, 0xFF9B66F7, 0xFFFFFFFF},
-		{0xFFE8458B, 0xFFF26B9D, 0xFFFFFFFF},
-		{0xFFFF8A5B, 0xFFFF6680, 0xFF26100C},
-		{0xFF2FD183, 0xFF35D6B0, 0xFF062015}};
+		{0xFFE8623F, 0xFFD9502E, 0xFFFFFFFF},
+		{0xFF3BA554, 0xFF2F9246, 0xFFFFFFFF},
+		{0xFF9A62EE, 0xFF8A4FE0, 0xFFFFFFFF},
+		{0xFF1A9EB2, 0xFF128A9C, 0xFFFFFFFF}};
 	static int ACCENT = COLORS[0][0];
 	static int ACCENT_2 = COLORS[0][1];
 	static int ON_ACCENT = COLORS[0][2];
