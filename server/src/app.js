@@ -18,6 +18,7 @@ const MAX_BOX = 9000; // Base64-Zeichen einer verschlüsselten Nachricht
 const MAX_PER_IP = 20;
 const MAX_NEW_PER_MINUTE = 30;
 const MAX_CONNECTIONS = 2000;
+const MAX_LOOKUP = 200; // Spieler je Nachfrage
 const HISTORY_PAGE = 40;
 const RING_MS = 35_000;
 const DAY = 86_400_000;
@@ -197,6 +198,14 @@ export function createApp({
     'friend.remove'(s, m) {
       removeFriend(s.id, String(m.id));
       pushLists(s.id, String(m.id));
+    },
+    /** Wer von diesen Spielern benutzt NaviraSOCIALS? Die Mod fragt nur nach Spielern, die gerade auf demselben Server sind. */
+    'users.known'(s, m) {
+      if (!s.lookups.take() || !Array.isArray(m.ids)) return;
+      const ids = [...new Set(m.ids)].filter((id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)).slice(0, MAX_LOOKUP);
+      // Wer jemanden blockiert, taucht bei ihm auch hier nicht auf.
+      const known = ids.filter((id) => id !== s.id && db.get('SELECT 1 FROM users WHERE id=?', id) && !blocked(s.id, id));
+      sendTo(s, { t: 'users.known', ids: known });
     },
     'user.block'(s, m) {
       const id = String(m.id);
@@ -517,7 +526,7 @@ export function createApp({
       s = { ...user, ws, token: randomBytes(24).toString('hex'), device: device?.token ?? null,
         activity: device ? 'web' : 'menu', server: '', voicePeer: null,
         cmds: new Bucket(40, 10), voice: new Bucket(120, 60), uploads: new Bucket(8, 0.2),
-        adds: new Bucket(10, 0.05), pairs: new Bucket(6, 0.1) };
+        adds: new Bucket(10, 0.05), pairs: new Bucket(6, 0.1), lookups: new Bucket(10, 0.5) };
       set.add(s);
       tokens.set(s.token, s);
       sendTo(s, { t: 'ready', me: { id: s.id, name: s.name }, token: s.token, maxImage: maxImageBytes, ...lists(s.id) });

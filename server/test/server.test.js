@@ -328,3 +328,18 @@ test('Alte Clients ohne Verschlüsselung werden abgewiesen', async (t) => {
   ws.on('open', () => ws.send(JSON.stringify({ t: 'auth', name: 'Alt' })));
   assert.equal(await new Promise((r) => ws.on('close', r)), 4004);
 });
+
+test('Nachfrage, wer NaviraSOCIALS benutzt: nur Bekannte, keine Blockierten, nichts Kaputtes', async (t) => {
+  const { join } = await setup(t);
+  const [a, b, c] = [await join('Anna'), await join('Ben'), await join('Cara')];
+  const stranger = 'f'.repeat(32);
+  const ask = async (who, ids) => { who.send({ t: 'users.known', ids }); return (await who.next('users.known')).ids.sort(); };
+  assert.deepEqual(await ask(a, [b.id, c.id, stranger, a.id, b.id, 7, null, 'x']), [b.id, c.id].sort());
+  b.send({ t: 'user.block', id: a.id });
+  await b.next('lists', (m) => m.blocked.length === 1);
+  assert.deepEqual(await ask(a, [b.id, c.id]), [c.id]);
+  a.send({ t: 'users.known', ids: 'kaputt' });
+  for (let i = 0; i < 12; i++) a.send({ t: 'users.known', ids: [c.id] });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(a.has('error'), false, 'zu viele Nachfragen bleiben einfach unbeantwortet');
+});

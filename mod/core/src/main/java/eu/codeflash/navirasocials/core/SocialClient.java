@@ -21,11 +21,15 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
@@ -87,6 +91,10 @@ public final class SocialClient {
 	public PairAsk pairAsk;
 	public List<Device> devices = List.of();
 	private final Map<String, Conversation> conversations = new HashMap<>();
+	/** Spieler, nach denen schon gefragt wurde, und ob sie NaviraSOCIALS benutzen. */
+	private final Map<String, Boolean> users = new HashMap<>();
+	private long usersAsked;
+	private long usersForgotten;
 	private String activity = "menu";
 	private String server = "";
 	private long lastTyping;
@@ -237,6 +245,7 @@ public final class SocialClient {
 	}
 
 	private void reset() {
+		users.clear();
 		token = "";
 		cipher = null;
 		callKeys = null;
@@ -273,6 +282,41 @@ public final class SocialClient {
 
 	/** Freund entfernen, Anfrage ablehnen oder eigene Anfrage zurückziehen. */
 	public void remove(String id) { send(msg("friend.remove", "id", id)); }
+
+	private static final int MAX_LOOKUP = 200;
+	private static final long LOOKUP_MILLIS = 3_000;
+	private static final long FORGET_MILLIS = 5 * 60_000;
+
+	/**
+	 * Wer von diesen Spielern NaviraSOCIALS benutzt, soweit schon bekannt. Nach neuen fragt der Aufruf den Server, die Antwort
+	 * steht beim nächsten Mal drin. Gedacht zum regelmäßigen Aufrufen, auch für andere Mods (Navira Client).
+	 */
+	public Set<UUID> users(Collection<UUID> players) {
+		long now = System.currentTimeMillis();
+		if (now - usersForgotten > FORGET_MILLIS) {
+			usersForgotten = now;
+			users.values().removeIf(uses -> !uses); // kann sich inzwischen geändert haben
+		}
+		Set<UUID> found = new HashSet<>();
+		JsonArray ask = new JsonArray();
+		for (UUID player : players) {
+			String id = player.toString().replace("-", "");
+			Boolean uses = users.get(id);
+			if (uses == null) {
+				if (ask.size() < MAX_LOOKUP) ask.add(id);
+			} else if (uses) {
+				found.add(player);
+			}
+		}
+		if (!ask.isEmpty() && state == State.READY && now - usersAsked > LOOKUP_MILLIS) {
+			usersAsked = now;
+			for (JsonElement id : ask) users.put(id.getAsString(), false);
+			JsonObject o = msg("users.known");
+			o.add("ids", ask);
+			send(o);
+		}
+		return found;
+	}
 
 	public void block(String id) { send(msg("user.block", "id", id)); }
 
@@ -551,6 +595,9 @@ public final class SocialClient {
 				sendStatus();
 			}
 			case "lists" -> lists(o);
+			case "users.known" -> {
+				for (JsonElement id : o.getAsJsonArray("ids")) users.put(id.getAsString(), true);
+			}
 			case "presence" -> {
 				Friend f = friend(str(o, "id"));
 				if (f != null) {
