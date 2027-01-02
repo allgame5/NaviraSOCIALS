@@ -69,6 +69,10 @@ export function netOf(ip) {
   return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
 }
 
+/** Adressen aus dem eigenen Rechner oder dem Netz von Docker. Von dort kommt der Proxy, nie ein Besucher aus dem Internet. */
+const PRIVATE = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0:0:0:0$|f[cd])/;
+export const isPrivate = (ip) => PRIVATE.test(netOf(ip));
+
 /** Ein Wert aus dem Netz als Text. Alles andere als Text oder Zahl zählt als leer: Objekte könnten die Umwandlung abstürzen lassen. */
 const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? `${v}` : '');
 
@@ -487,8 +491,8 @@ export function createApp({
   });
   wss.on('connection', (ws, req) => {
     // Hinter Caddy steht die echte Adresse in x-forwarded-for; ohne Proxy wäre sie fälschbar.
-    const proxied = inner ? req.socket.localPort === inner.address()?.port : trustProxy;
-    const forwarded = proxied ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
+    const proxied = inner ? req.socket.localPort === inner.address()?.port : trustProxy && isPrivate(req.socket.remoteAddress ?? '');
+    const forwarded = proxied ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() : ''; // der letzte Eintrag stammt vom Proxy, die davor kann jeder erfinden
     const ip = netOf(forwarded || req.socket.remoteAddress || '');
     const entry = perIp.get(ip) ?? { open: 0, fresh: 0, pairings: 0 };
     perIp.set(ip, entry);

@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { createApp, netOf } from '../src/app.js';
+import { createApp, isPrivate, netOf } from '../src/app.js';
 
 async function setup(t, opts = {}) {
   const app = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'nsoz-')), offline: true, ...opts });
@@ -390,4 +390,18 @@ test('x-forwarded-for zählt nur am inneren Eingang', async (t) => {
   for (let i = 0; i < 20; i++) assert.equal(await open(inner, '9.9.9.9'), 'ok');
   assert.equal(await open(inner, '9.9.9.9'), 1013);
   assert.equal(await open(inner, '8.8.8.8'), 'ok');
+});
+
+test('nur einem Proxy auf demselben Rechner wird die Adresse geglaubt', async (t) => {
+  for (const ip of ['127.0.0.1', '::ffff:172.18.0.1', '10.0.0.2', '192.168.1.1', '::1', 'fd00::1']) assert.ok(isPrivate(ip), ip);
+  for (const ip of ['94.75.223.102', '172.32.0.1', '11.0.0.1', '2001:db8::1', '']) assert.ok(!isPrivate(ip), ip);
+  const { port } = await setup(t, { trustProxy: true });
+  const open = (ip) => new Promise((r) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'x-forwarded-for': ip } });
+    ws.on('message', () => r('ok'));
+    ws.on('close', (code) => r(code));
+  });
+  for (let i = 0; i < 20; i++) assert.equal(await open(`1.1.1.${i}, 9.9.9.9`), 'ok'); // vorn erfunden, hinten echt
+  assert.equal(await open('1.1.1.99, 9.9.9.9'), 1013);
+  assert.equal(await open('8.8.8.8'), 'ok');
 });
