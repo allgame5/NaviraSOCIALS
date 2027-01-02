@@ -492,7 +492,8 @@ export function createApp({
   wss.on('connection', (ws, req) => {
     // Hinter Caddy steht die echte Adresse in x-forwarded-for; ohne Proxy wäre sie fälschbar.
     const proxied = inner ? req.socket.localPort === inner.address()?.port : trustProxy && isPrivate(req.socket.remoteAddress ?? '');
-    const forwarded = proxied ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() : ''; // der letzte Eintrag stammt vom Proxy, die davor kann jeder erfinden
+// Von hinten der erste fremde Eintrag: Den hat der Proxy selbst gesehen. Was weiter vorn steht, kann jeder erfinden.
+    const forwarded = proxied ? String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter((x) => x && !isPrivate(x)).at(-1) : '';
     const ip = netOf(forwarded || req.socket.remoteAddress || '');
     const entry = perIp.get(ip) ?? { open: 0, fresh: 0, pairings: 0 };
     perIp.set(ip, entry);
