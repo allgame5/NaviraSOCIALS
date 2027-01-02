@@ -8,8 +8,8 @@ services:
       PUBLIC_ADDRESS: "${PUBLIC_ADDRESS:-94.75.223.102:6466}" # nur für die Anzeige der Adresse im Protokoll
       IMAGE_DAYS: 30
       MAX_IMAGE_MB: 3
-      # Die Website kommt über Caddy; von dort steht die echte Adresse des Besuchers im Kopf der Anfrage.
-      TRUST_PROXY: 1
+      # Eingang für Caddy. Absichtlich nicht unter „ports“: Nur ihm wird die Adresse des Besuchers geglaubt.
+      INNER_PORT: 8081
       # Adresse der Website. Mehrere mit Komma trennen. Leer: kein Browser darf heran.
       WEB_ORIGIN: "${WEB_ORIGIN:-https://socials.codeflash.eu}"
     # Abschottung: Selbst wer in das Programm einbricht, kommt nicht weiter.
@@ -20,6 +20,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
     pids_limit: 100
+    cpus: 1.5
+    logging: &log { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
   # Gibt dem Server eine Adresse für den Browser. Ohne sie läuft die Mod genauso weiter.
   proxy:
@@ -34,7 +36,13 @@ services:
       - "caddy-config:/config"
     depends_on: [socials]
     init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE"]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
+    pids_limit: 100
+    logging: *log
 
 volumes:
   data:

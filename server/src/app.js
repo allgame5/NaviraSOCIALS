@@ -11,6 +11,7 @@ const PROTOCOL = 3;
 const VERSIONS = [2, 3]; // 2: Mod vor der Kopplung
 const MAX_SESSIONS = 8; // Geräte gleichzeitig je Person
 const MAX_PAIRINGS = 200;
+const MAX_PAIRINGS_PER_IP = 5;
 const PAIR_MS = 3 * 60_000;
 /** Ohne I, O, 0 und 1, damit sich niemand vertippt. */
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -18,6 +19,7 @@ const MAX_BOX = 9000; // Base64-Zeichen einer verschlüsselten Nachricht
 const MAX_PER_IP = 20;
 const MAX_NEW_PER_MINUTE = 30;
 const MAX_CONNECTIONS = 2000;
+const MAX_BACKLOG = 4 << 20; // so viel darf bei einem Gerät liegen bleiben, das nicht mehr liest
 const MAX_LOOKUP = 200; // Spieler je Nachfrage
 const HISTORY_PAGE = 40;
 const RING_MS = 35_000;
@@ -55,6 +57,21 @@ class Bucket {
   }
 }
 
+/** Hinter einer IPv6-Leitung stecken unzählige Adressen. Gezählt wird deshalb das Netz, nicht die einzelne Adresse. */
+export function netOf(ip) {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.toLowerCase().split('%')[0].split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const full = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
+}
+
+/** Ein Wert aus dem Netz als Text. Alles andere als Text oder Zahl zählt als leer: Objekte könnten die Umwandlung abstürzen lassen. */
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? `${v}` : '');
+
 const isKey = (s) => typeof s === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(s); // 32 Byte
 const isBox = (s) => typeof s === 'string' && s.length <= MAX_BOX && /^[A-Za-z0-9+/]+={0,2}$/.test(s);
 const pair = (x, y) => (x < y ? [x, y] : [y, x]);
@@ -65,7 +82,7 @@ class Fail extends Error {
 
 export function createApp({
   dataDir, offline = false, imageDays = 30, maxImageBytes = 3 << 20,
-  quotaBytes = 300 << 20, tls = null, pin = '', trustProxy = false, webOrigins = [],
+  quotaBytes = 300 << 20, tls = null, pin = '', trustProxy = false, innerPort = 0, webOrigins = [],
   login = offline ? offlineLogin : mojangLogin, ringMs = RING_MS,
 }) {
   const db = openDb(dataDir);
@@ -79,7 +96,11 @@ export function createApp({
   const NO_SESSION = new Set();
   const sessionsOf = (id) => online.get(id) ?? NO_SESSION;
   /** An ein bestimmtes Gerät. */
-  const sendTo = (s, msg) => { if (s.ws.readyState === 1) s.ws.send(JSON.stringify(msg)); };
+  const sendTo = (s, msg) => {
+    if (s.ws.readyState !== 1) return;
+    if (s.ws.bufferedAmount > MAX_BACKLOG) return s.ws.terminate();
+    s.ws.send(JSON.stringify(msg));
+  };
   /** An alle Geräte einer Person. */
   const send = (id, msg) => { for (const s of sessionsOf(id)) sendTo(s, msg); };
   const friendship = (x, y) => db.get('SELECT * FROM friends WHERE a=? AND b=?', ...pair(x, y));
@@ -122,6 +143,20 @@ export function createApp({
     const p = { t: 'presence', id, lastSeen: Date.now(), ...presence(id) };
     for (const f of friendIds(id)) send(f, p);
   };
+
+  // ---------- Grenzen je Person ----------
+  /** Gelten über alle Geräte hinweg und überleben ein Neuverbinden. */
+  const limits = new Map(); // userId -> {used, ...Buckets}
+  function limitsOf(id) {
+    let l = limits.get(id);
+    if (!l) {
+      l = { uploads: new Bucket(8, 0.2), adds: new Bucket(10, 0.05), pairs: new Bucket(6, 0.1), lookups: new Bucket(10, 0.5),
+        skins: new Bucket(120, 1), chat: new Bucket(30, 3), chatDay: new Bucket(5000, 5000 / 86_400) };
+      limits.set(id, l);
+    }
+    l.used = Date.now();
+    return l;
+  }
 
   // ---------- Kopplung ----------
   /** Der Token steht nur als Hash in der Datenbank: Wer sie stiehlt, kommt in kein Konto. */
@@ -167,8 +202,8 @@ export function createApp({
   // ---------- Befehle ----------
   const handlers = {
     'friend.add'(s, m) {
-      if (!s.adds.take()) throw new Fail('slow_down');
-      const name = String(m.name ?? '').trim();
+      if (!s.limits.adds.take()) throw new Fail('slow_down');
+      const name = str(m.name).trim();
       if (!/^\w{1,16}$/.test(name)) throw new Fail('bad_name');
       const u = db.get('SELECT * FROM users WHERE name=? ORDER BY last_seen DESC', name);
       if (!u) throw new Fail('unknown_user', name);
@@ -188,7 +223,7 @@ export function createApp({
       pushLists(s.id, u.id);
     },
     'friend.accept'(s, m) {
-      const f = friendship(s.id, String(m.id));
+      const f = friendship(s.id, str(m.id));
       if (!f || f.state !== 'pending' || f.by === s.id) return;
       db.run("UPDATE friends SET state='friends' WHERE a=? AND b=?", f.a, f.b);
       send(f.by, { t: 'notice', code: 'accepted', name: s.name });
@@ -196,30 +231,30 @@ export function createApp({
     },
     // Ablehnen, Zurückziehen und Entfernen sind dasselbe.
     'friend.remove'(s, m) {
-      removeFriend(s.id, String(m.id));
-      pushLists(s.id, String(m.id));
+      removeFriend(s.id, str(m.id));
+      pushLists(s.id, str(m.id));
     },
     /** Wer von diesen Spielern benutzt NaviraSOCIALS? Die Mod fragt nur nach Spielern, die gerade auf demselben Server sind. */
     'users.known'(s, m) {
-      if (!s.lookups.take() || !Array.isArray(m.ids)) return;
+      if (!s.limits.lookups.take() || !Array.isArray(m.ids)) return;
       const ids = [...new Set(m.ids)].filter((id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)).slice(0, MAX_LOOKUP);
       // Wer jemanden blockiert, taucht bei ihm auch hier nicht auf.
       const known = ids.filter((id) => id !== s.id && db.get('SELECT 1 FROM users WHERE id=?', id) && !blocked(s.id, id));
       sendTo(s, { t: 'users.known', ids: known });
     },
     'user.block'(s, m) {
-      const id = String(m.id);
+      const id = str(m.id);
       if (id === s.id || !db.get('SELECT 1 FROM users WHERE id=?', id)) return;
       removeFriend(s.id, id);
       db.run('INSERT OR IGNORE INTO blocks VALUES(?,?)', s.id, id);
       pushLists(s.id, id);
     },
     'user.unblock'(s, m) {
-      db.run('DELETE FROM blocks WHERE who=? AND target=?', s.id, String(m.id));
+      db.run('DELETE FROM blocks WHERE who=? AND target=?', s.id, str(m.id));
       pushLists(s.id);
     },
     'chat.history'(s, m) {
-      const other = String(m.with);
+      const other = str(m.with);
       needFriend(s.id, other);
       const before = Number.isSafeInteger(m.before) && m.before > 0 ? m.before : Number.MAX_SAFE_INTEGER;
       const rows = db.all('SELECT * FROM messages WHERE a=? AND b=? AND id<? ORDER BY id DESC LIMIT ?',
@@ -227,12 +262,13 @@ export function createApp({
       send(s.id, { t: 'chat.history', with: other, more: rows.length === HISTORY_PAGE, messages: rows.reverse().map(msgOut) });
     },
     'chat.send'(s, m) {
-      const to = String(m.to);
+      const to = str(m.to);
       needFriend(s.id, to);
+      if (!s.limits.chat.take() || !s.limits.chatDay.take()) throw new Fail('slow_down');
       // Der Inhalt ist Ende-zu-Ende verschlüsselt, der Server reicht ihn nur weiter.
       if (!isBox(m.box)) throw new Fail('outdated');
       const text = m.box;
-      const image = m.image ? String(m.image) : null;
+      const image = m.image ? str(m.image) : null;
       if (image && !db.get('SELECT 1 FROM images WHERE id=? AND owner=?', image, s.id)) throw new Fail('image_failed');
       const [a, b] = pair(s.id, to);
       const created = Date.now();
@@ -243,22 +279,22 @@ export function createApp({
       send(to, out);
     },
     'chat.read'(s, m) {
-      const other = String(m.with);
+      const other = str(m.with);
       db.run('UPDATE messages SET read=1 WHERE a=? AND b=? AND sender=? AND read=0', ...pair(s.id, other), other);
     },
     typing(s, m) {
-      if (areFriends(s.id, String(m.to))) send(String(m.to), { t: 'typing', from: s.id });
+      if (areFriends(s.id, str(m.to))) send(str(m.to), { t: 'typing', from: s.id });
     },
     status(s, m) {
       const activity = ['menu', 'singleplayer', 'multiplayer', 'web'].includes(m.activity) ? m.activity : 'menu';
-      const server = activity === 'multiplayer' && /^[\w.\-:[\]]{1,120}$/.test(String(m.server ?? '')) ? String(m.server) : '';
+      const server = activity === 'multiplayer' && /^[\w.\-:[\]]{1,120}$/.test(str(m.server)) ? str(m.server) : '';
       if (activity === s.activity && server === s.server) return;
       s.activity = activity;
       s.server = server;
       pushPresence(s.id);
     },
     'call.start'(s, m) {
-      const to = String(m.to);
+      const to = str(m.to);
       needFriend(s.id, to);
       if (!isKey(m.k)) throw new Fail('outdated');
       if (callOf(s.id)) throw new Fail('in_call');
@@ -285,8 +321,8 @@ export function createApp({
     },
     /** Die Mod gibt den Code ein, den der Browser zeigt. */
     'pair.claim'(s, m) {
-      if (!s.pairs.take()) throw new Fail('slow_down');
-      const code = String(m.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!s.limits.pairs.take()) throw new Fail('slow_down');
+      const code = str(m.code).toUpperCase().replace(/[^A-Z0-9]/g, '');
       const p = pairings.get(code);
       if (!p || p.ws.readyState !== 1 || (p.claimedBy && p.claimedBy !== s.id)) throw new Fail('pair_unknown');
       p.claimedBy = s.id;
@@ -294,7 +330,7 @@ export function createApp({
     },
     /** Bestätigt: Die Mod reicht den eigenen Schlüssel verschlüsselt an den Browser weiter. */
     'pair.accept'(s, m) {
-      const p = pairings.get(String(m.code ?? '').toUpperCase());
+      const p = pairings.get(str(m.code).toUpperCase());
       if (!p || p.claimedBy !== s.id || p.ws.readyState !== 1) throw new Fail('pair_unknown');
       if (!isBox(m.box) || !isKey(m.eph)) throw new Fail('outdated');
       dropPairing(p);
@@ -306,14 +342,14 @@ export function createApp({
       sendTo(s, deviceList(s));
     },
     'pair.reject'(s, m) {
-      const p = pairings.get(String(m.code ?? '').toUpperCase());
+      const p = pairings.get(str(m.code).toUpperCase());
       if (!p || p.claimedBy !== s.id) return;
       dropPairing(p);
       if (p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'pair.denied' }));
     },
     devices(s) { sendTo(s, deviceList(s)); },
     'device.remove'(s, m) {
-      const id = String(m.id ?? '');
+      const id = str(m.id);
       if (!db.get('SELECT 1 FROM devices WHERE token=? AND user=?', id, s.id)) return;
       db.run('DELETE FROM devices WHERE token=?', id);
       for (const other of [...sessionsOf(s.id)]) {
@@ -385,7 +421,7 @@ export function createApp({
     if (!s) return reply(res, 401, { error: 'unauthorized' });
 
     if (req.method === 'POST' && path === '/images') {
-      if (!s.uploads.take()) return reply(res, 429, { error: 'slow_down' });
+      if (!s.limits.uploads.take()) return reply(res, 429, { error: 'slow_down' });
       const chunks = [];
       let size = 0;
       for await (const c of req) {
@@ -405,6 +441,7 @@ export function createApp({
 
     const who = /^\/skin\/([0-9a-f]{32})$/.exec(path);
     if (req.method === 'GET' && who) {
+      if (!s.limits.skins.take()) return reply(res, 429, { error: 'slow_down' });
       const body = await skinOf(who[1]);
       if (!body) return reply(res, 404, { error: 'not_found' });
       res.writeHead(200, { 'content-type': 'image/png', 'content-length': body.length, 'cache-control': 'private, max-age=3600' });
@@ -423,33 +460,43 @@ export function createApp({
     reply(res, 404, { error: 'not_found' });
   }
   const serverOptions = { requestTimeout: 60_000, headersTimeout: 10_000, maxHeaderSize: 8192 };
-  const create = tls
-    ? (h) => https.createServer({ ...serverOptions, ...tls, minVersion: 'TLSv1.3' }, h)
-    : (h) => http.createServer(serverOptions, h);
-  const server = create((req, res) => {
+  const handle = (req, res) => {
     onHttp(req, res).catch((e) => {
       if (!req.destroyed) console.error('http', e);
       if (!res.headersSent) reply(res, 500, { error: 'server' }); else res.destroy();
     });
-  });
+  };
+  const server = tls
+    ? https.createServer({ ...serverOptions, ...tls, minVersion: 'TLSv1.3', handshakeTimeout: 10_000 }, handle)
+    : http.createServer(serverOptions, handle);
+  server.maxConnections = MAX_CONNECTIONS + 200;
+  /** Zweiter Eingang nur für Caddy, im Netz von Docker und nach außen nicht offen. Nur ihm wird x-forwarded-for geglaubt. */
+  const inner = innerPort ? http.createServer(serverOptions, handle) : null;
+  if (inner) inner.maxConnections = MAX_CONNECTIONS + 200;
 
   // ---------- WebSocket ----------
   const perIp = new Map(); // IP -> {open, fresh}
   const ipReset = setInterval(() => {
     for (const [ip, e] of perIp) if (e.open > 0) e.fresh = 0; else perIp.delete(ip);
+    for (const [id, l] of limits) if (!online.has(id) && Date.now() - l.used > DAY) limits.delete(id);
   }, 60_000);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+  inner?.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
   wss.on('connection', (ws, req) => {
     // Hinter Caddy steht die echte Adresse in x-forwarded-for; ohne Proxy wäre sie fälschbar.
-    const forwarded = trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
-    const ip = forwarded || req.socket.remoteAddress || '';
-    const entry = perIp.get(ip) ?? { open: 0, fresh: 0 };
+    const proxied = inner ? req.socket.localPort === inner.address()?.port : trustProxy;
+    const forwarded = proxied ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
+    const ip = netOf(forwarded || req.socket.remoteAddress || '');
+    const entry = perIp.get(ip) ?? { open: 0, fresh: 0, pairings: 0 };
     perIp.set(ip, entry);
     entry.open++;
     entry.fresh++;
     ws.on('close', () => { entry.open--; });
     // Hinter einem eigenen Proxy (tls = null) kämen alle von derselben Adresse.
-    if (wss.clients.size > MAX_CONNECTIONS || ((tls || trustProxy) && (entry.open > MAX_PER_IP || entry.fresh > MAX_NEW_PER_MINUTE))) {
+    if (wss.clients.size > MAX_CONNECTIONS || ((tls || proxied) && (entry.open > MAX_PER_IP || entry.fresh > MAX_NEW_PER_MINUTE))) {
       ws.on('error', () => {});
       return ws.close(1013, 'too many connections');
     }
@@ -471,8 +518,8 @@ export function createApp({
 
     /** Der Browser fragt vor jeder Anmeldung nach einem Kopplungscode. */
     function startPairing(m) {
-      if (pending || pairings.size >= MAX_PAIRINGS || !isKey(m.pub)) return ws.close(4004, 'outdated');
-      const name = String(m.name ?? '').replace(/[^\p{L}\p{N} .\-_]/gu, '').slice(0, 40) || 'Browser';
+      if (pending || pairings.size >= MAX_PAIRINGS || entry.pairings >= MAX_PAIRINGS_PER_IP || !isKey(m.pub)) return ws.close(4004, 'outdated');
+      const name = str(m.name).replace(/[^\p{L}\p{N} .\-_]/gu, '').slice(0, 40) || 'Browser';
       const code = newCode();
       const p = { code, pub: m.pub, name, ws, claimedBy: null };
       p.timer = setTimeout(() => {
@@ -482,6 +529,8 @@ export function createApp({
       }, PAIR_MS);
       pairings.set(code, p);
       pending = p;
+      entry.pairings++;
+      ws.once('close', () => { entry.pairings--; });
       // Solange die Kopplung läuft, wird die Verbindung nicht wegen fehlender Anmeldung geschlossen.
       clearTimeout(authTimer);
       authTimer = setTimeout(() => ws.close(4000, 'auth timeout'), PAIR_MS + 10_000);
@@ -499,7 +548,7 @@ export function createApp({
         device = db.get('SELECT * FROM devices WHERE token=?', tokenHash(m.device));
         if (device) user = db.get('SELECT id, name FROM users WHERE id=?', device.user);
       } else {
-        const name = String(m.name ?? '');
+        const name = str(m.name);
         try { if (/^\w{1,16}$/.test(name)) user = await login(name, loginHash(nonce, pin)); } catch (e) { console.error('login', e.message); }
       }
       clearTimeout(authTimer);
@@ -525,8 +574,7 @@ export function createApp({
         user.id, user.name, Date.now(), m.key);
       s = { ...user, ws, token: randomBytes(24).toString('hex'), device: device?.token ?? null,
         activity: device ? 'web' : 'menu', server: '', voicePeer: null,
-        cmds: new Bucket(40, 10), voice: new Bucket(120, 60), uploads: new Bucket(8, 0.2),
-        adds: new Bucket(10, 0.05), pairs: new Bucket(6, 0.1), lookups: new Bucket(10, 0.5) };
+        cmds: new Bucket(40, 10), voice: new Bucket(120, 60), limits: limitsOf(user.id) };
       set.add(s);
       tokens.set(s.token, s);
       sendTo(s, { t: 'ready', me: { id: s.id, name: s.name }, token: s.token, maxImage: maxImageBytes, ...lists(s.id) });
@@ -544,7 +592,12 @@ export function createApp({
       let m;
       try { m = JSON.parse(data.toString()); } catch { return; }
       if (!m || typeof m !== 'object') return;
-      if (!s) { if (m.t === 'pair.start') startPairing(m); else auth(m); return; }
+      if (!s) {
+        // Ein Fehler vor der Anmeldung darf nur diese Verbindung kosten, nie den Server.
+        const broken = (e) => { console.error('auth', e); ws.close(1011, 'error'); };
+        try { if (m.t === 'pair.start') startPairing(m); else auth(m).catch(broken); } catch (e) { broken(e); }
+        return;
+      }
       if (!online.get(s.id)?.has(s)) return;
       if (!s.cmds.take()) return send(s.id, { t: 'error', code: 'slow_down' });
       const h = Object.hasOwn(handlers, m.t) ? handlers[m.t] : null;
@@ -592,7 +645,7 @@ export function createApp({
   const janitor = setInterval(() => cleanup().catch((e) => console.error('cleanup', e)), 3_600_000);
 
   return {
-    server, db, cleanup,
+    server, inner, db, cleanup,
     async close() {
       clearInterval(ping);
       clearInterval(ipReset);
@@ -602,6 +655,7 @@ export function createApp({
       for (const ws of wss.clients) ws.terminate();
       await new Promise((r) => wss.close(r));
       await new Promise((r) => { server.close(r); server.closeAllConnections(); });
+      if (inner?.listening) await new Promise((r) => { inner.close(r); inner.closeAllConnections(); });
       await new Promise((r) => setTimeout(r, 20));
       db.close();
     },

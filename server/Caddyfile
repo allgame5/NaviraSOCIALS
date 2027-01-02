@@ -2,10 +2,7 @@
 # Die Website selbst liegt woanders (Vercel). DOMAIN steht in docker-compose.yml.
 {$DOMAIN} {
 	encode zstd gzip
-	reverse_proxy https://socials:8080 {
-		transport http {
-			# Der Server nebenan hat sein eigenes Zertifikat, das nur die Mod prüft.
-			tls_insecure_skip_verify
-		}
-	}
+	header Strict-Transport-Security "max-age=31536000"
+	# Der Eingang 8081 ist nur hier im Netz von Docker erreichbar.
+	reverse_proxy http://socials:8081
 }

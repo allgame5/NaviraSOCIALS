@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { createApp } from '../src/app.js';
+import { createApp, netOf } from '../src/app.js';
 
 async function setup(t, opts = {}) {
   const app = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'nsoz-')), offline: true, ...opts });
@@ -342,4 +342,52 @@ test('Nachfrage, wer NaviraSOCIALS benutzt: nur Bekannte, keine Blockierten, nic
   for (let i = 0; i < 12; i++) a.send({ t: 'users.known', ids: [c.id] });
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(a.has('error'), false, 'zu viele Nachfragen bleiben einfach unbeantwortet');
+});
+
+test('Unsinn vor der Anmeldung kostet nur die eigene Verbindung, nie den Server', async (t) => {
+  const { connect, join: enter } = await setup(t);
+  const evil = { toString: 1, valueOf: 1 };
+  for (const m of [{ t: 'pair.start', pub: K, name: evil }, { t: 'auth', v: 3, key: K, name: evil }, { t: 'auth', v: 3, key: K, device: evil }]) {
+    const c = await connect();
+    c.send(m);
+    await new Promise((r) => setTimeout(r, 50));
+    c.ws.terminate();
+  }
+  const ok = await enter('Alex');
+  ok.send({ t: 'friend.add', name: evil });
+  await ok.next('error', (m) => m.code === 'bad_name');
+});
+
+test('Grenzen gelten je Person und überleben ein Neuverbinden', async (t) => {
+  const { join: enter } = await setup(t);
+  for (let round = 0, refused = 0; round < 3; round++) {
+    const c = await enter('Alex');
+    for (let i = 0; i < 6; i++) c.send({ t: 'friend.add', name: 'Niemand' });
+    await new Promise((r) => setTimeout(r, 150));
+    while (c.has('error')) if ((await c.next('error')).code === 'slow_down') refused++;
+    c.ws.terminate();
+    if (round === 2) assert.ok(refused >= 6, `nur ${refused} abgelehnt`);
+  }
+});
+
+test('IPv6 zählt als Netz, IPv4 als Adresse', () => {
+  assert.equal(netOf('::ffff:1.2.3.4'), '1.2.3.4');
+  assert.equal(netOf('2001:db8:1:2:aaaa::1'), netOf('2001:0db8:1:2:bbbb:0:0:9'));
+  assert.notEqual(netOf('2001:db8:1:2::1'), netOf('2001:db8:1:3::1'));
+});
+
+test('x-forwarded-for zählt nur am inneren Eingang', async (t) => {
+  const app = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'nsoz-')), offline: true, innerPort: 1 });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  await new Promise((r) => app.inner.listen(0, '127.0.0.1', r));
+  t.after(() => app.close());
+  const open = (port, ip) => new Promise((r) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'x-forwarded-for': ip } });
+    ws.on('message', () => r('ok'));
+    ws.on('close', (code) => r(code));
+  });
+  const inner = app.inner.address().port;
+  for (let i = 0; i < 20; i++) assert.equal(await open(inner, '9.9.9.9'), 'ok');
+  assert.equal(await open(inner, '9.9.9.9'), 1013);
+  assert.equal(await open(inner, '8.8.8.8'), 'ok');
 });

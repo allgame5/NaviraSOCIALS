@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GRADLE_VERSION: '9.9.4'
@@ -159,6 +159,8 @@ jobs:
   ergebnis:
     needs: [bundle, start]
     if: ${{ !cancelled() && needs.bundle.result == 'success' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -183,6 +185,8 @@ jobs:
   release:
     needs: [bundle, start]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.bundle.result == 'success' && needs.start.result == 'success' }}
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
