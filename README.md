@@ -14,7 +14,7 @@ Du brauchst einen Rechner mit Docker, der aus dem Internet auf Port 6466 erreich
 
 ```
 cd server
-docker compose up -d --build
+docker compose up -d --build --force-recreate
 ```
 
 Beim ersten Start erzeugt der Server seinen eigenen Schlüssel. Die vollständige Adresse für die Mod zeigt:
